@@ -56,16 +56,29 @@ function cosplayBudget(record) {
 }
 
 function eventFinance(record) {
-  let paid = eventKeys.reduce((total, key) => total + (record[key] ?? 0), 0);
-  let pending = 0;
-  let onSite = record.onSite ?? 0;
+  const categories = Object.fromEntries(Object.keys(eventCategories).map(key => [key, {
+    estimate: eventKeys.includes(key) ? (record[key] ?? 0) : 0,
+    paid: 0,
+    pending: 0
+  }]));
   for (const payment of record.payments ?? []) {
-    if (payment.status === 'paid') paid += payment.amount;
-    else pending += payment.amount;
-    if (payment.category === 'onSite') onSite += payment.amount;
+    const category = categories[payment.category] ?? categories.other;
+    if (payment.status === 'paid') category.paid += payment.amount;
+    else category.pending += payment.amount;
   }
-  const balance = record.limit == null ? null : record.limit - onSite;
-  return { paid, pending, balance, reserve: pending + Math.max(0, balance ?? 0) };
+  const totals = { budget: 0, paid: 0, pending: 0, reserve: 0, balance: null };
+  for (const [key, category] of Object.entries(categories)) {
+    totals.budget += category.estimate;
+    totals.paid += category.paid;
+    totals.pending += category.pending;
+    const target = key === 'onSite' ? Math.max(category.estimate, record.limit ?? 0) : category.estimate;
+    totals.reserve += Math.max(category.pending, target - category.paid);
+  }
+  const onSite = categories.onSite;
+  if (record.limit != null) {
+    totals.balance = record.limit - Math.max(onSite.estimate, onSite.paid + onSite.pending);
+  }
+  return totals;
 }
 
 function range(record) {
@@ -143,13 +156,13 @@ function eventDateTile(record) {
 }
 
 function eventRow(record) {
-  const { paid, pending, reserve } = eventFinance(record);
+  const { budget, paid, pending, reserve } = eventFinance(record);
   return `<button class="card event-row" data-action="edit" data-id="${esc(record.id)}">
     ${eventDateTile(record)}
     <span class="card-body">
       <span class="card-title"><strong>${esc(record.name)}</strong>${badge(credentials, record.credential)}</span>
       <small>${range(record)}${record.city ? ' · ' + esc(record.city) : ''}</small>
-      <small>Pago ${money(paid)}${pending ? ' · A pagar ' + money(pending) : ''}${reserve ? ' · A reservar ' + money(reserve) : ''}</small>
+      <small>${budget ? 'Orçamento ' + money(budget) + ' · ' : ''}Já pago ${money(paid)}${pending ? ' · A pagar ' + money(pending) : ''}${reserve ? ' · A reservar ' + money(reserve) : ''}</small>
     </span>
   </button>`;
 }

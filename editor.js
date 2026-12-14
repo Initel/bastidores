@@ -193,8 +193,8 @@ function eventFields(record) {
     <small id="event-shopping"></small>
   </section>
   <fieldset>
-    <legend>Valores já pagos</legend>
-    <p class="line-total">Informe aqui os valores pagos fora da lista de pagamentos e parcelas.</p>
+    <legend>Orçamento do evento</legend>
+    <p class="line-total">Estime quanto pretende gastar em cada categoria.</p>
     <div class="fields">
       ${moneyInput('Ingresso ou credencial (R$)', 'ticket', record.ticket)}
       ${moneyInput('Hospedagem (R$)', 'hotel', record.hotel)}
@@ -204,6 +204,7 @@ function eventFields(record) {
   </fieldset>
   <fieldset>
     <legend>Pagamentos e parcelas</legend>
+    <p class="line-total">Use a categoria do orçamento para abater a previsão. Só os lançamentos com situação Pago entram em Já pago.</p>
     <div id="event-payments">${(record.payments ?? []).map(eventPaymentRow).join('')}</div>
     <button type="button" class="secondary" data-action="add-payment">＋ Adicionar pagamento</button>
     <details class="installment-generator">
@@ -238,14 +239,14 @@ function updateEventFinance() {
   const limit = amount('limit');
   record.limit = Number.isFinite(limit) ? limit : null;
   record.payments = eventPaymentsFromFields();
-  const { paid, pending, balance, reserve } = eventFinance(record);
+  const { budget, paid, pending, balance, reserve } = eventFinance(record);
   $('#event-finance').innerHTML = [
-    ['Já pago', paid], ['Falta pagar', pending], ['Total registrado', paid + pending], ['A reservar', reserve]
+    ['Orçamento', budget], ['Já pago', paid], ['Pagamentos pendentes', pending], ['A reservar', reserve]
   ].map(([label, value]) => `<div><dt>${label}</dt><dd>${money(value)}</dd></div>`).join('');
   const shopping = $('#event-shopping');
   shopping.textContent = balance == null ? '' : balance < 0
-    ? 'Gastos registrados no evento acima do limite em ' + money(-balance) + '.'
-    : 'A reserva inclui ' + money(balance) + ' livres do limite de gastos no evento.';
+    ? 'A previsão ou os pagamentos de gastos no evento ultrapassam o limite em ' + money(-balance) + '.'
+    : balance > 0 ? 'A reserva inclui ' + money(balance) + ' livres do limite de gastos no evento.' : '';
   shopping.classList.toggle('bad', balance < 0);
 }
 
