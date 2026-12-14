@@ -362,7 +362,7 @@ function updateSummary() {
   const sum = key => rows.reduce((total, row) => total + (toCents($('[name="' + key + '"]', row).value) || 0), 0);
   const planned = sum('planned');
   const actual = sum('actual');
-  const enteredBudget = amount('budget');
+  const enteredBudget = toCents(form.elements.budget.value);
   const hasEstimate = rows.some(row => $('[name="planned"]', row).value.trim());
   const budget = enteredBudget ?? (hasEstimate ? planned : null);
   const balance = budget === null ? null : budget - actual;
