@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Bastidores · Cosplays e eventos</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js?v=20261214-uid2" defer></script>
+  <script src="app.js" defer></script>
+  <script src="editor.js" defer></script>
+  <script src="backup.js" defer></script>
+  <script src="storage.js?v=20261214-uid" defer></script>
+</head>
+<body>
+  <noscript>Ative o JavaScript para usar o Bastidores.</noscript>
+  <section id="gate" class="gate">
+    <div class="gate-card">
+      <div class="brand">Bastidores</div>
+      <label class="theme-control">Tema
+        <select data-theme-select>
+          <option value="system">Sistema</option>
+          <option value="light">Claro</option>
+          <option value="dark">Escuro</option>
+        </select>
+      </label>
+      <h1>Acesso ao painel</h1>
+      <p id="gate-message" role="status">Carregando o painel…</p>
+      <button id="login" class="primary" hidden>Entrar com Google</button>
+    </div>
+  </section>
+
+  <div id="shell" class="shell" hidden>
+    <aside class="sidebar">
+      <div class="brand">Bastidores</div>
+      <nav aria-label="Navegação principal">
+        <button type="button" data-page="home">Visão geral</button>
+        <button type="button" data-page="cosplays">Cosplays</button>
+        <button type="button" data-page="events">Eventos</button>
+        <button type="button" data-page="inventory">Inventário</button>
+      </nav>
+      <div class="sidebar-footer">
+        <label class="theme-control">Tema
+          <select data-theme-select>
+            <option value="system">Sistema</option>
+            <option value="light">Claro</option>
+            <option value="dark">Escuro</option>
+          </select>
+        </label>
+        <button class="secondary backup-button" id="backup-button" type="button">Backup</button>
+        <div class="account">
+          <div><strong id="account-label"></strong><small id="account-detail"></small></div>
+          <button id="logout" class="icon-button" type="button" title="Sair" aria-label="Sair" hidden>↗</button>
+        </div>
+      </div>
+    </aside>
+
+    <main id="main" tabindex="-1"></main>
+  </div>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="record-form">
+      <div class="dialog-head">
+        <div><p class="eyebrow" id="editor-kind"></p><h2 id="editor-title"></h2></div>
+        <button class="icon-button" type="button" data-action="close" aria-label="Fechar">×</button>
+      </div>
+      <div class="dialog-body" id="fields"></div>
+      <div class="delete-confirmation" id="delete-confirmation" role="group" aria-labelledby="delete-title" aria-describedby="delete-help" hidden>
+        <div>
+          <strong id="delete-title"></strong>
+          <p id="delete-help">A exclusão é permanente.</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="secondary" data-action="cancel-delete">Voltar à ficha</button>
+          <button type="button" class="danger" data-action="confirm-delete">Confirmar exclusão</button>
+        </div>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="danger" data-action="delete" hidden></button>
+        <button type="button" class="secondary" data-action="close">Cancelar</button>
+        <button type="submit" class="primary">Salvar</button>
+      </div>
+      <p id="form-message" role="alert"></p>
+    </form>
+  </dialog>
+  <dialog id="work-calendar" aria-labelledby="work-calendar-title" aria-describedby="work-calendar-help">
+    <header class="dialog-head">
+      <h2 id="work-calendar-title">Dias trabalhados</h2>
+      <button type="button" class="icon-button" data-work-action="cancel" aria-label="Fechar calendário">×</button>
+    </header>
+    <div class="work-calendar-body">
+      <p id="work-calendar-help">Clique nos dias em que trabalhou. Clique de novo para desmarcar.</p>
+      <div class="work-calendar-nav">
+        <button type="button" class="icon-button" data-work-action="previous" aria-label="Mês anterior">‹</button>
+        <strong class="month-label" id="work-calendar-month" aria-live="polite"></strong>
+        <button type="button" class="icon-button" data-work-action="next" aria-label="Próximo mês">›</button>
+      </div>
+      <div class="work-calendar-grid" aria-labelledby="work-calendar-month">
+        <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
+      </div>
+    </div>
+    <footer class="dialog-foot">
+      <span id="work-calendar-count" role="status"></span>
+      <button type="button" class="secondary" data-work-action="cancel">Cancelar</button>
+      <button type="button" class="primary" data-work-action="apply">Aplicar</button>
+    </footer>
+  </dialog>
+  <dialog id="backup" aria-labelledby="backup-title">
+    <div class="dialog-head">
+      <h2 id="backup-title">Backup dos seus dados</h2>
+      <button id="backup-close" type="button" class="icon-button" aria-label="Fechar backup">×</button>
+    </div>
+    <div class="backup-body">
+      <div>
+        <p>Baixe uma cópia dos cosplays, fotos enviadas, eventos e ferramentas.</p>
+        <button id="backup-export" type="button" class="secondary">Baixar backup</button>
+      </div>
+      <div>
+        <label for="backup-file">Escolher um backup para importar</label>
+        <input type="file" id="backup-file" accept=".json,application/json">
+        <p>A importação mantém os registros que já estão neste painel.</p>
+        <button id="backup-import" type="button" class="primary" disabled>Importar dados</button>
+      </div>
+      <p id="backup-message" role="status"></p>
+    </div>
+  </dialog>
+</body>
+</html>

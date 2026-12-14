@@ -1,0 +1,614 @@
+'use strict';
+
+let editedRecord;
+let editedKind;
+let returnFocus;
+let draftCoverImage = '';
+let imageRequest = 0;
+let imageLoading = false;
+
+function input(label, name, value = '', type = 'text', extra = '') {
+  return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
+}
+
+function select(label, name, map, selected) {
+  return `<label>${label}<select name="${name}">${options(map, selected)}</select></label>`;
+}
+
+function textarea(label, name, value) {
+  return `<label class="full">${label}<textarea name="${name}" maxlength="4000">${esc(value)}</textarea></label>`;
+}
+
+function moneyInput(label, name, cents, extra = '') {
+  const value = cents == null ? '' : (cents / 100).toFixed(2).replace('.', ',');
+  return input(label, name, value, 'text', 'inputmode="decimal" maxlength="15" placeholder="0,00" data-money ' + extra);
+}
+
+function costRow(item = {}) {
+  return `<div class="cost-row">
+    ${input('Item', 'item', item.name, 'text', 'maxlength="150" required')}
+    ${moneyInput('Previsto (R$)', 'planned', item.planned)}
+    ${moneyInput('Pago (R$)', 'actual', item.actual)}
+    <button class="icon-button" type="button" data-action="remove-row" aria-label="Remover item de custo">×</button>
+  </div>`;
+}
+
+function workDaysLabel(count) {
+  if (count === 0) return 'Dias trabalhados';
+  return count === 1 ? '1 dia trabalhado' : count + ' dias trabalhados';
+}
+
+const workCalendar = $('#work-calendar');
+const workGrid = $('.work-calendar-grid', workCalendar);
+let workTask;
+let workSelection;
+let workMonth;
+
+function refreshWorkCount() {
+  const count = workSelection.size;
+  $('#work-calendar-count').textContent = count ? workDaysLabel(count) : 'Nenhum dia selecionado';
+}
+
+function renderWorkCalendar(focusDate) {
+  const year = workMonth.getFullYear();
+  const monthIndex = workMonth.getMonth();
+  const first = new Date(year, monthIndex, 1, 12);
+  const total = new Date(year, monthIndex + 1, 0, 12).getDate();
+  const today = iso();
+  const currentMonth = iso(first).slice(0, 7);
+  const focusKey = focusDate ?? (today.startsWith(currentMonth) ? today : iso(first));
+  const days = Array.from({length: total}, (_, i) => {
+    const day = new Date(year, monthIndex, i + 1, 12);
+    const key = iso(day);
+    return `<button type="button" data-work-date="${key}" aria-label="${fullDate.format(day)}"
+      aria-pressed="${workSelection.has(key)}" tabindex="${key === focusKey ? 0 : -1}"${key === today ? ' aria-current="date"' : ''}>${i + 1}</button>`;
+  });
+  $('#work-calendar-month').textContent = monthLabel.format(first);
+  workGrid.querySelectorAll('.work-calendar-spacer, [data-work-date]').forEach(element => element.remove());
+  workGrid.insertAdjacentHTML('beforeend', '<span class="work-calendar-spacer" aria-hidden="true"></span>'.repeat(first.getDay()) + days.join(''));
+  refreshWorkCount();
+}
+
+function openWorkCalendar(button) {
+  workTask = button.closest('.task-row');
+  workSelection = new Set(JSON.parse(workTask.dataset.workDays));
+  const firstSelected = [...workSelection].sort()[0];
+  workMonth = firstSelected ? localDate(firstSelected) : new Date();
+  renderWorkCalendar(firstSelected);
+  workCalendar.showModal();
+  $('[data-work-date][tabindex="0"]', workGrid).focus();
+}
+
+workCalendar.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { workDate: key, workAction: action } = button.dataset;
+  if (key) {
+    if (!workSelection.delete(key)) workSelection.add(key);
+    $('[data-work-date][tabindex="0"]', workGrid).tabIndex = -1;
+    button.tabIndex = 0;
+    button.setAttribute('aria-pressed', String(workSelection.has(key)));
+    refreshWorkCount();
+  } else if (action === 'apply') {
+    workTask.dataset.workDays = JSON.stringify([...workSelection].sort());
+    $('[data-action="work-calendar"]', workTask).textContent = workDaysLabel(workSelection.size);
+    workCalendar.close();
+  } else if (action === 'cancel') {
+    workCalendar.close();
+  } else if (action === 'previous' || action === 'next') {
+    const offset = action === 'previous' ? -1 : 1;
+    workMonth = new Date(workMonth.getFullYear(), workMonth.getMonth() + offset, 1, 12);
+    renderWorkCalendar();
+  }
+});
+
+workGrid.addEventListener('keydown', event => {
+  const key = event.target.dataset.workDate;
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+  if (!key || !step || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  const date = localDate(key);
+  date.setDate(date.getDate() + step);
+  workMonth = date;
+  const nextKey = iso(date);
+  renderWorkCalendar(nextKey);
+  $(`[data-work-date="${nextKey}"]`, workGrid).focus();
+});
+
+workCalendar.addEventListener('close', () => {
+  if (dialog.open) $('[data-action="work-calendar"]', workTask)?.focus();
+});
+
+function taskRow(task = {}) {
+  const days = task.workDays ?? [];
+  return `<div class="task-row" data-work-days="${esc(JSON.stringify(days))}">
+    ${input('Tarefa', 'taskName', task.name, 'text', 'maxlength="150" required')}
+    ${input('Prazo', 'taskDue', task.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
+    ${select('Status', 'taskStatus', taskStatuses, task.status)}
+    <button class="secondary work-days" type="button" data-action="work-calendar" aria-haspopup="dialog">${workDaysLabel(days.length)}</button>
+    <button class="icon-button" type="button" data-action="remove-row" aria-label="Remover tarefa">×</button>
+  </div>`;
+}
+
+function cosplayFields(record) {
+  return `<div class="fields">
+    ${input('Personagem', 'name', record.name, 'text', 'maxlength="120" required')}
+    ${input('Obra', 'work', record.work, 'text', 'maxlength="120"')}
+    ${select('Status', 'status', cosplayStatuses, record.status)}
+    ${input('Data-alvo', 'due', record.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
+    ${input('Tipos · ex. roupa, armadura, props', 'types', record.types, 'text', 'maxlength="200"')}
+    ${input('Quem vai usar', 'wearer', record.wearer, 'text', 'maxlength="120"')}
+    <fieldset class="cover-fields full"><legend>Imagem de capa</legend>
+      <div class="cover-editor">
+        <label>Escolher foto <input id="cover-file" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-help"></label>
+        <small id="cover-help">JPG, PNG ou WebP de até 20 MB.</small>
+        ${input('Ou colar link HTTPS', 'cover', record.cover, 'url', 'maxlength="2000"')}
+        <button class="secondary" type="button" data-action="remove-image" hidden>Remover foto enviada</button>
+        <small id="cover-message" role="status"></small>
+      </div>
+      <img id="cover-preview" alt="Prévia da capa" referrerpolicy="no-referrer" hidden>
+    </fieldset>
+    ${moneyInput('Orçamento total (R$)', 'budget', record.budget)}
+    ${textarea('Descrição e referências', 'notes', record.notes)}
+    ${textarea('Ferramentas', 'tools', record.tools)}
+  </div>
+  <fieldset><legend>Custos por item</legend>
+    <div id="costs">${(record.costs ?? []).map(costRow).join('')}</div>
+    <p class="line-total" id="cost-summary" aria-live="polite"></p>
+    <button class="secondary" type="button" data-action="add-cost">＋ Adicionar custo</button>
+  </fieldset>
+  <fieldset><legend>Quadro de tarefas</legend>
+    <p class="line-total" id="task-summary" aria-live="polite"></p>
+    <div class="task-board">${Object.entries(taskStatuses).map(([status, label]) => `<section class="task-column" data-task-column="${status}">
+      <h3>${label}</h3>
+      ${(record.tasks ?? []).filter(task => task.status === status).map(taskRow).join('')}
+    </section>`).join('')}</div>
+    <button class="secondary" type="button" data-action="add-task">＋ Adicionar tarefa</button>
+  </fieldset>`;
+}
+
+function eventPaymentRow(payment = {}) {
+  return `<div class="event-payment">
+    ${input('Despesa ou parcela', 'paymentName', payment.name, 'text', 'maxlength="150" required')}
+    ${select('Categoria', 'paymentCategory', eventCategories, payment.category)}
+    ${moneyInput('Valor (R$)', 'paymentAmount', payment.amount, 'required')}
+    ${input('Vencimento', 'paymentDue', payment.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
+    ${select('Situação', 'paymentStatus', eventPaymentStatuses, payment.status)}
+    <button class="icon-button" type="button" data-action="remove-payment" aria-label="Remover pagamento">×</button>
+  </div>`;
+}
+
+function eventFields(record) {
+  const dateAttrs = 'min="1900-01-01" max="9999-12-31"';
+  return `<div class="fields">
+    ${input('Evento', 'name', record.name, 'text', 'maxlength="120" required')}
+    ${input('Cidade / local', 'city', record.city, 'text', 'maxlength="160"')}
+    ${input('Data inicial', 'start', record.start, 'date', dateAttrs + ' required')}
+    ${input('Data final · se durar mais de um dia', 'end', record.end, 'date', dateAttrs)}
+    ${select('Credencial', 'credential', credentials, record.credential)}
+    ${moneyInput('Limite para gastos no evento (R$)', 'limit', record.limit)}
+  </div>
+  <section class="event-finance" aria-label="Resumo financeiro">
+    <dl id="event-finance" aria-live="polite"></dl>
+    <small id="event-shopping"></small>
+  </section>
+  <fieldset>
+    <legend>Valores já pagos</legend>
+    <p class="line-total">Informe aqui os valores pagos fora da lista de pagamentos e parcelas.</p>
+    <div class="fields">
+      ${moneyInput('Ingresso ou credencial (R$)', 'ticket', record.ticket)}
+      ${moneyInput('Hospedagem (R$)', 'hotel', record.hotel)}
+      ${moneyInput('Transporte (R$)', 'transport', record.transport)}
+      ${moneyInput('Gastos no evento (R$)', 'onSite', record.onSite)}
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Pagamentos e parcelas</legend>
+    <div id="event-payments">${(record.payments ?? []).map(eventPaymentRow).join('')}</div>
+    <button type="button" class="secondary" data-action="add-payment">＋ Adicionar pagamento</button>
+    <details class="installment-generator">
+      <summary>Dividir em parcelas</summary>
+      <div class="fields">
+        ${input('Nome da despesa', 'installmentName', '', 'text', 'maxlength="140"')}
+        ${select('Categoria', 'installmentCategory', eventCategories, 'other')}
+        ${input('Valor total a parcelar (R$)', 'installmentTotal', '', 'text', 'inputmode="decimal" maxlength="15" placeholder="0,00"')}
+        ${select('Número de parcelas', 'installmentCount', Object.fromEntries(Array.from({length: 23}, (_, i) => [String(i + 2), String(i + 2)])), '2')}
+        ${input('Primeiro vencimento', 'installmentDue', '', 'date')}
+      </div>
+      <p class="line-total" id="installment-message" role="status"></p>
+      <button type="button" class="secondary" data-action="generate-payments">Gerar parcelas</button>
+    </details>
+  </fieldset>
+  <div class="fields">${textarea('Observações', 'notes', record.notes)}</div>`;
+}
+
+function eventPaymentsFromFields() {
+  return [...fields.querySelectorAll('.event-payment')].map(row => {
+    const value = name => $(`[name="${name}"]`, row).value.trim();
+    return {
+      name: value('paymentName'), category: value('paymentCategory'), amount: toCents(value('paymentAmount')) || 0,
+      due: value('paymentDue'), status: value('paymentStatus')
+    };
+  });
+}
+
+function updateEventFinance() {
+  const amount = name => toCents(form.elements[name].value);
+  const record = Object.fromEntries(eventKeys.map(key => [key, amount(key) || 0]));
+  const limit = amount('limit');
+  record.limit = Number.isFinite(limit) ? limit : null;
+  record.payments = eventPaymentsFromFields();
+  const { paid, pending, balance, reserve } = eventFinance(record);
+  $('#event-finance').innerHTML = [
+    ['Já pago', paid], ['Falta pagar', pending], ['Total registrado', paid + pending], ['A reservar', reserve]
+  ].map(([label, value]) => `<div><dt>${label}</dt><dd>${money(value)}</dd></div>`).join('');
+  const shopping = $('#event-shopping');
+  shopping.textContent = balance == null ? '' : balance < 0
+    ? 'Gastos registrados no evento acima do limite em ' + money(-balance) + '.'
+    : 'A reserva inclui ' + money(balance) + ' livres do limite de gastos no evento.';
+  shopping.classList.toggle('bad', balance < 0);
+}
+
+function generateEventPayments() {
+  const name = form.elements.installmentName.value.trim();
+  const total = toCents(form.elements.installmentTotal.value);
+  const count = Number(form.elements.installmentCount.value);
+  const first = localDate(form.elements.installmentDue.value);
+  const category = form.elements.installmentCategory.value;
+  const message = $('#installment-message');
+  if (!name || !Number.isFinite(total) || total < count || Number.isNaN(first.getTime())
+      || first.getFullYear() < 1900 || first.getFullYear() > 9999
+      || (first.getFullYear() === 9999 && first.getMonth() + count > 12)) {
+    message.textContent = 'Preencha o nome, um valor total suficiente para as parcelas e o primeiro vencimento.';
+    return;
+  }
+  const installments = Array.from({length: count}, (_, index) => {
+    const start = new Date(first.getFullYear(), first.getMonth() + index, 1, 12);
+    const lastDay = new Date(start.getFullYear(), start.getMonth() + 1, 0, 12).getDate();
+    start.setDate(Math.min(first.getDate(), lastDay));
+    return {
+      name: name + ' · ' + (index + 1) + '/' + count,
+      category, amount: Math.floor(total / count) + (index < total % count ? 1 : 0),
+      due: iso(start), status: 'pending'
+    };
+  });
+  const list = $('#event-payments');
+  const firstNewIndex = list.children.length;
+  list.insertAdjacentHTML('beforeend', installments.map(eventPaymentRow).join(''));
+  form.elements.installmentName.value = '';
+  form.elements.installmentTotal.value = '';
+  form.elements.installmentDue.value = '';
+  message.textContent = '';
+  message.closest('details').open = false;
+  $('input', list.children[firstNewIndex]).focus();
+}
+
+const editorKinds = {
+  cosplay: {label: 'Cosplay', create: 'Novo cosplay', remove: 'Excluir cosplay', fields: cosplayFields},
+  event: {label: 'Evento', create: 'Novo evento', remove: 'Excluir evento', fields: eventFields},
+  tool: {label: 'Inventário', create: 'Nova ferramenta', remove: 'Excluir ferramenta', fields: toolFields}
+};
+
+function toolFields(record) {
+  return `<div class="fields">
+    ${input('Ferramenta', 'name', record.name, 'text', 'maxlength="120" required')}
+    ${input('Quantidade', 'quantity', record.quantity ?? 1, 'number', 'min="1" max="100000" step="1" required')}
+    ${input('Categoria', 'category', record.category, 'text', 'maxlength="120"')}
+    ${input('Onde está guardada', 'location', record.location, 'text', 'maxlength="160"')}
+    ${textarea('Observações', 'notes', record.notes)}
+  </div>`;
+}
+
+function confirmDeletion(open) {
+  const confirmation = $('#delete-confirmation');
+  const deleteButton = $('[data-action="delete"]', form);
+  confirmation.hidden = !open;
+  $('.dialog-foot', form).hidden = open;
+  fields.inert = open;
+  $('#form-message').textContent = '';
+
+  if (open) {
+    $('#delete-title').textContent = 'Excluir “' + editedRecord.name + '”?';
+    $('[data-action="cancel-delete"]', confirmation).focus();
+  } else if (dialog.open) {
+    deleteButton.focus();
+  }
+}
+
+function openEditor(kind, record, date, trigger) {
+  imageRequest++;
+  imageLoading = false;
+  $("button[type=submit]", form).disabled = false;
+  draftCoverImage = record?.coverImage ?? '';
+  editedRecord = record;
+  editedKind = kind;
+  returnFocus = trigger;
+  const draft = record ?? (kind === 'event' ? { start: date ?? iso() } : {});
+  const editor = editorKinds[kind];
+  $('#editor-kind').textContent = editor.label;
+  $('#editor-title').textContent = record?.name ?? editor.create;
+  confirmDeletion(false);
+  const deleteButton = $('[data-action="delete"]', form);
+  deleteButton.hidden = !record;
+  deleteButton.textContent = editor.remove;
+  fields.innerHTML = editor.fields(draft);
+  updateSummary();
+  updateCoverPreview();
+  dialog.showModal();
+  fields.scrollTop = 0;
+  form.elements.name.focus();
+}
+
+function toCents(text) {
+  const value = String(text ?? '').trim();
+  if (!value) return null;
+  const brazilian = /^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(value);
+  const decimal = /^\d+\.\d{1,2}$/.test(value);
+  if (!brazilian && !decimal) return NaN;
+  const normalized = brazilian ? value.replaceAll('.', '').replace(',', '.') : value;
+  const [reais, centavos = ''] = normalized.split('.');
+  const cents = Number(reais) * 100 + Number(centavos.padEnd(2, '0'));
+  return cents <= 99999999999 ? cents : NaN;
+}
+
+function updateSummary() {
+  if (editedKind === 'event') {
+    updateEventFinance();
+    return;
+  }
+  const summary = $('#cost-summary');
+  if (!summary) return;
+  const rows = [...fields.querySelectorAll('.cost-row')];
+  const sum = key => rows.reduce((total, row) => total + (toCents($('[name="' + key + '"]', row).value) || 0), 0);
+  const planned = sum('planned');
+  const actual = sum('actual');
+  const enteredBudget = amount('budget');
+  const hasEstimate = rows.some(row => $('[name="planned"]', row).value.trim());
+  const budget = enteredBudget ?? (hasEstimate ? planned : null);
+  const balance = budget === null ? null : budget - actual;
+  summary.textContent = 'Previsto nos itens ' + money(planned) + ' · Pago ' + money(actual) +
+    (Number.isFinite(balance) ? (balance < 0 ? ' · Acima do orçamento em ' : ' · Saldo ') + money(Math.abs(balance)) : '');
+  summary.classList.toggle('bad', balance < 0);
+
+  const tasks = [...fields.querySelectorAll('.task-row')];
+  const done = tasks.filter(row => $('[name="taskStatus"]', row).value === 'done').length;
+  $('#task-summary').textContent = tasks.length ? done + ' de ' + tasks.length + ' concluídas' : 'Nenhuma tarefa cadastrada.';
+}
+
+function validate(control) {
+  if (control.matches('[data-money]')) {
+    const cents = toCents(control.value);
+    const message = Number.isNaN(cents) ? 'Informe um valor em reais, como 1.250,50.' : '';
+    control.setCustomValidity(message || (control.name === 'paymentAmount' && cents === 0 ? 'Informe um valor maior que zero.' : ''));
+  } else if (control.name === 'cover') {
+    control.setCustomValidity(control.value.trim() && !safeCover(control.value.trim()) ? 'Informe um link HTTPS válido.' : '');
+  } else if (control.required && control.type === 'text') {
+    control.setCustomValidity(control.value.trim() ? '' : 'Preencha este campo.');
+  }
+}
+
+form.addEventListener('input', event => {
+  const control = event.target;
+  validate(control);
+  if (editedKind === 'event' && ['start', 'end'].includes(control.name)) {
+    form.elements.end.setCustomValidity('');
+  }
+  if (control.matches('[data-money]') || control.name === 'paymentStatus' || control.name === 'paymentCategory') updateSummary();
+  if (control.name === 'cover') updateCoverPreview();
+});
+
+function updateCoverPreview() {
+  const preview = $('#cover-preview', fields);
+  if (!preview) return;
+  const source = cosplayCover({ coverImage: draftCoverImage, cover: form.elements.cover.value.trim() });
+  if (source && preview.getAttribute('src') !== source) {
+    preview.hidden = false;
+    preview.src = source;
+  } else if (!source) {
+    preview.hidden = true;
+    preview.removeAttribute('src');
+  }
+  $('[data-action="remove-image"]', fields).hidden = !draftCoverImage;
+}
+
+fields.addEventListener('error', event => {
+  if (event.target.id !== 'cover-preview') return;
+  event.target.hidden = true;
+  $('#cover-message', fields).textContent = 'Não foi possível mostrar a imagem desse link.';
+}, true);
+
+function resizeCover(image) {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d', { alpha: false });
+  for (const maxSide of [1200, 900, 600, 360]) {
+    const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    context.fillStyle = '#f0ebe1';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const webp = canvas.toDataURL('image/webp', 0.8);
+    const result = webp.startsWith('data:image/webp;') ? webp : canvas.toDataURL('image/jpeg', 0.78);
+    if (result.length <= 180000) return result;
+  }
+  throw new Error('Imagem grande demais');
+}
+
+async function loadCover(control) {
+  const file = control.files[0];
+  if (!file) return;
+  const request = ++imageRequest;
+  const message = $('#cover-message', fields);
+  const saveButton = $('button[type="submit"]', form);
+  control.value = '';
+  imageLoading = true;
+  saveButton.disabled = true;
+  message.textContent = 'Preparando a imagem…';
+  let image;
+  try {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) {
+      message.textContent = 'Escolha uma foto JPG, PNG ou WebP de até 20 MB.';
+      return;
+    }
+    image = await createImageBitmap(file);
+    if (request !== imageRequest || !dialog.open) return;
+    draftCoverImage = resizeCover(image);
+    updateCoverPreview();
+    message.textContent = 'Foto pronta. Salve a ficha para aplicar.';
+  } catch {
+    if (request === imageRequest) message.textContent = 'Não foi possível abrir esta foto. Escolha outro arquivo.';
+  } finally {
+    image?.close();
+    if (request === imageRequest) {
+      imageLoading = false;
+      saveButton.disabled = false;
+    }
+  }
+}
+
+form.addEventListener('change', event => {
+  if (event.target.id === 'cover-file') loadCover(event.target);
+  if (event.target.name !== 'taskStatus') return;
+  const column = $('[data-task-column="' + event.target.value + '"]', fields);
+  column.append(event.target.closest('.task-row'));
+  event.target.focus();
+  updateSummary();
+});
+
+function getRecord() {
+  const data = new FormData(form);
+  const value = key => String(data.get(key) ?? '').trim();
+  const num = key => toCents(value(key));
+  const base = {
+    id: editedRecord?.id ?? newId(), kind: editedKind, name: value('name'), notes: value('notes'),
+    updatedAt: Date.now()
+  };
+  if (editedKind === 'event') {
+    return {
+      ...base, city: value('city'), start: value('start'), end: value('end') || value('start'),
+      credential: value('credential'), limit: num('limit'),
+      ...Object.fromEntries(eventKeys.map(key => [key, num(key)])), payments: eventPaymentsFromFields()
+    };
+  }
+  if (editedKind === 'tool') {
+    return {
+      ...base, quantity: Number(value('quantity')), category: value('category'), location: value('location')
+    };
+  }
+  const costs = [...fields.querySelectorAll('.cost-row')].map(row => ({
+    name: $('[name="item"]', row).value.trim(),
+    planned: toCents($('[name="planned"]', row).value), actual: toCents($('[name="actual"]', row).value)
+  }));
+  const tasks = [...fields.querySelectorAll('.task-row')].map(row => ({
+    name: $('[name="taskName"]', row).value.trim(), due: $('[name="taskDue"]', row).value,
+    status: $('[name="taskStatus"]', row).value,
+    workDays: JSON.parse(row.dataset.workDays)
+  }));
+  return {
+    ...base, work: value('work'), status: value('status'), due: value('due'),
+    types: value('types'), wearer: value('wearer'), cover: value('cover'), coverImage: draftCoverImage, tools: value('tools'),
+    budget: num('budget'), costs, tasks
+  };
+}
+
+function setBusy(busy) {
+  dialog.toggleAttribute('aria-busy', busy);
+  form.querySelectorAll('button, input, select, textarea').forEach(control => { control.disabled = busy; });
+}
+
+async function commit(operation, record) {
+  $('#form-message').textContent = '';
+  setBusy(true);
+  try {
+    const expected = editedRecord?.revision ?? null;
+    const saved = await backend[operation](record, expected);
+    if ($('#shell').hidden) return;
+    records = records.filter(item => item.id !== record.id);
+    if (saved) records.push(saved);
+    if (saved?.kind === 'event' && page === 'events') month = localDate(saved.start);
+    render();
+    dialog.close();
+  } catch (error) {
+    $('#form-message').textContent = error.code === 'record-changed'
+      ? 'Este registro mudou em outra aba ou dispositivo. Feche e abra a ficha novamente.'
+      : 'Não foi possível concluir. Verifique a conexão ou o espaço disponível e tente novamente.';
+  } finally {
+    setBusy(false);
+  }
+}
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  form.querySelectorAll('input').forEach(validate);
+  if (imageLoading || !$('#delete-confirmation').hidden || !form.reportValidity()) return;
+  const record = getRecord();
+  if (record.kind === 'event' && record.end < record.start) {
+    form.elements.end.setCustomValidity('A data final deve ser igual ou posterior à inicial.');
+    form.elements.end.reportValidity();
+    return;
+  }
+  commit('save', record);
+});
+
+form.addEventListener('click', event => {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const { action } = button.dataset;
+  if (action === 'remove-image') {
+    imageRequest++;
+    imageLoading = false;
+    $('button[type="submit"]', form).disabled = false;
+    draftCoverImage = '';
+    $('#cover-message', fields).textContent = 'Salve a ficha para aplicar a remoção.';
+    updateCoverPreview();
+    $('#cover-file', fields).focus();
+  }
+  if (action === 'close') dialog.close();
+  if (action === 'delete' && editedRecord) confirmDeletion(true);
+  if (action === 'cancel-delete') confirmDeletion(false);
+  if (action === 'confirm-delete' && editedRecord) commit('remove', editedRecord);
+  if (action === 'add-cost' || action === 'add-task') {
+    const addingCost = action === 'add-cost';
+    const area = $(addingCost ? '#costs' : '[data-task-column="planned"]', fields);
+    area.insertAdjacentHTML('beforeend', addingCost ? costRow() : taskRow());
+    $('input', area.lastElementChild).focus();
+  }
+  if (action === 'add-payment') {
+    const list = $('#event-payments');
+    list.insertAdjacentHTML('beforeend', eventPaymentRow());
+    $('input', list.lastElementChild).focus();
+  }
+  if (action === 'remove-payment') {
+    button.closest('.event-payment').remove();
+    $('[data-action="add-payment"]', form).focus();
+  }
+  if (action === 'generate-payments') generateEventPayments();
+  if (action === 'work-calendar') openWorkCalendar(button);
+  if (action === 'remove-row') {
+    const row = button.closest('.cost-row, .task-row');
+    const target = $('.icon-button', row.nextElementSibling ?? row.previousElementSibling ?? row)
+      || $('[data-action="' + (row.matches('.cost-row') ? 'add-cost' : 'add-task') + '"]', form);
+    row.remove();
+    if (target.isConnected) target.focus();
+    else $('[data-action="' + (row.matches('.cost-row') ? 'add-cost' : 'add-task') + '"]', form).focus();
+  }
+  updateSummary();
+});
+
+dialog.addEventListener('cancel', event => {
+  if (dialog.hasAttribute('aria-busy')) {
+    event.preventDefault();
+  } else if (!$('#delete-confirmation').hidden) {
+    event.preventDefault();
+    confirmDeletion(false);
+  }
+});
+
+dialog.addEventListener('close', () => {
+  if (workCalendar.open) workCalendar.close();
+  if (!$('#shell').hidden) {
+    const sameCard = editedRecord && [...main.querySelectorAll('[data-id]')]
+      .find(button => button.dataset.id === editedRecord.id);
+    (returnFocus?.isConnected ? returnFocus : sameCard || main).focus();
+  }
+});
