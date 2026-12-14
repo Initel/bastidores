@@ -66,13 +66,14 @@ function eventFinance(record) {
     if (payment.status === 'paid') category.paid += payment.amount;
     else category.pending += payment.amount;
   }
-  const totals = { budget: 0, paid: 0, pending: 0, reserve: 0, balance: null };
+  const totals = { budget: 0, paid: 0, pending: 0, reserve: 0, balance: null, categories };
   for (const [key, category] of Object.entries(categories)) {
     totals.budget += category.estimate;
     totals.paid += category.paid;
     totals.pending += category.pending;
     const target = key === 'onSite' ? Math.max(category.estimate, record.limit ?? 0) : category.estimate;
-    totals.reserve += Math.max(category.pending, target - category.paid);
+    category.reserve = Math.max(category.pending, target - category.paid);
+    totals.reserve += category.reserve;
   }
   const onSite = categories.onSite;
   if (record.limit != null) {
@@ -162,7 +163,11 @@ function eventRow(record) {
     <span class="card-body">
       <span class="card-title"><strong>${esc(record.name)}</strong>${badge(credentials, record.credential)}</span>
       <small>${range(record)}${record.city ? ' · ' + esc(record.city) : ''}</small>
-      <small>${budget ? 'Orçamento ' + money(budget) + ' · ' : ''}Já pago ${money(paid)}${pending ? ' · A pagar ' + money(pending) : ''}${reserve ? ' · A reservar ' + money(reserve) : ''}</small>
+      <small>${budget ? 'Orçamento ' + money(budget) + ' · ' : ''}
+        <span class="${paid > 0 ? 'good' : ''}">Já pago ${money(paid)}</span>
+        ${pending ? ` · <span class="finance-pending">A pagar ${money(pending)}</span>` : ''}
+        ${reserve ? ` · <span class="finance-reserve">A reservar ${money(reserve)}</span>` : ''}
+      </small>
     </span>
   </button>`;
 }
@@ -266,7 +271,7 @@ function paymentsDue(events, first, last) {
       <button class="overview-row payment-due-row" data-action="edit" data-id="${esc(payment.event.id)}">
         ${eventDateTile({start: payment.due})}
         <span class="overview-record"><strong>${esc(payment.name)}</strong><small>${esc(payment.event.name)}</small></span>
-        <span class="payment-due-amount"><strong>${money(payment.amount)}</strong>${payment.due < today ? '<small class="bad">Em atraso</small>' : ''}</span>
+        <span class="payment-due-amount"><strong class="finance-pending">${money(payment.amount)}</strong>${payment.due < today ? '<small class="bad">Em atraso</small>' : ''}</span>
       </button>
     </li>`).join('')}</ul>` : empty('Nenhum pagamento pendente com vencimento neste mês.')}
   </section>`;

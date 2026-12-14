@@ -315,6 +315,16 @@ legend { padding: 0 5px; font-weight: 700; }
 .event-finance dd { margin: 1px 0 0; font-weight: 650; overflow-wrap: anywhere; }
 #event-shopping { display: block; margin-top: 6px; }
 #event-shopping:empty { display: none; }
+.finance-pending { color: var(--tag-pending); }
+.finance-reserve { color: var(--accent); }
+.event-reserve-table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 10px; font-size: .83rem; }
+.event-reserve-table caption { padding: 8px 0 5px; border-top: 1px solid var(--line); text-align: left; font-weight: 650; }
+.event-reserve-table th,.event-reserve-table td { padding: 5px 3px; border-bottom: 1px solid var(--line); text-align: right; overflow-wrap: anywhere; }
+.event-reserve-table th:first-child { width: 42%; padding-left: 0; text-align: left; }
+.event-reserve-table thead { color: var(--muted); font-size: .76rem; }
+.event-reserve-table tbody th { font-weight: 550; }
+.event-reserve-table td { font-weight: 650; font-variant-numeric: tabular-nums; }
+.event-reserve-table tbody tr:last-child > * { border-bottom: 0; }
 .event-payment { display: grid; grid-template-columns: minmax(0,1.5fr) repeat(4,minmax(0,1fr)) auto; gap: 6px; align-items: end; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .event-payment label { display: grid; gap: 3px; color: var(--muted); font-size: .79rem; }
 .installment-generator { margin-top: 10px; }

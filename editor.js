@@ -191,6 +191,13 @@ function eventFields(record) {
   <section class="event-finance" aria-label="Resumo financeiro">
     <dl id="event-finance" aria-live="polite"></dl>
     <small id="event-shopping"></small>
+    <div id="event-reserve" hidden>
+      <table class="event-reserve-table">
+        <caption>Reserva por categoria</caption>
+        <thead><tr><th scope="col">Categoria</th><th scope="col">Já pago</th><th scope="col">A reservar</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </section>
   <fieldset>
     <legend>Orçamento do evento</legend>
@@ -233,16 +240,38 @@ function eventPaymentsFromFields() {
   });
 }
 
+function renderEventReserve(categories) {
+  const section = $('#event-reserve');
+  const ordered = ['ticket', 'hotel', 'transport', 'onSite', 'other'];
+  const visible = ordered.filter(key => {
+    const { estimate, paid, pending, reserve } = categories[key];
+    return estimate > 0 || paid > 0 || pending > 0 || reserve > 0;
+  });
+  section.hidden = !visible.length;
+  $('tbody', section).innerHTML = visible.map(key => {
+    const { paid, reserve } = categories[key];
+    return `<tr>
+      <th scope="row">${eventCategories[key]}</th>
+      <td class="${paid > 0 ? 'good' : ''}">${money(paid)}</td>
+      <td class="${reserve > 0 ? 'finance-reserve' : ''}">${money(reserve)}</td>
+    </tr>`;
+  }).join('');
+}
+
 function updateEventFinance() {
   const amount = name => toCents(form.elements[name].value);
   const record = Object.fromEntries(eventKeys.map(key => [key, amount(key) || 0]));
   const limit = amount('limit');
   record.limit = Number.isFinite(limit) ? limit : null;
   record.payments = eventPaymentsFromFields();
-  const { budget, paid, pending, balance, reserve } = eventFinance(record);
+  const { budget, paid, pending, balance, reserve, categories } = eventFinance(record);
   $('#event-finance').innerHTML = [
-    ['Orçamento', budget], ['Já pago', paid], ['Pagamentos pendentes', pending], ['A reservar', reserve]
-  ].map(([label, value]) => `<div><dt>${label}</dt><dd>${money(value)}</dd></div>`).join('');
+    ['Orçamento', budget, ''],
+    ['Já pago', paid, 'good'],
+    ['Pagamentos pendentes', pending, 'finance-pending'],
+    ['A reservar', reserve, 'finance-reserve']
+  ].map(([label, value, tone]) => `<div><dt>${label}</dt><dd class="${value > 0 ? tone : ''}">${money(value)}</dd></div>`).join('');
+  renderEventReserve(categories);
   const shopping = $('#event-shopping');
   shopping.textContent = balance == null ? '' : balance < 0
     ? 'A previsão ou os pagamentos de gastos no evento ultrapassam o limite em ' + money(-balance) + '.'
