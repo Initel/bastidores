@@ -12,8 +12,8 @@ function input(label, name, value = '', type = 'text', extra = '') {
   return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 }
 
-function select(label, name, map, selected) {
-  return `<label>${label}<select name="${name}">${options(map, selected)}</select></label>`;
+function select(label, name, map, selected, extra = '') {
+  return `<label>${label}<select name="${name}" ${extra}>${options(map, selected)}</select></label>`;
 }
 
 function textarea(label, name, value) {
@@ -268,7 +268,10 @@ function eventFields(record) {
     ${input('Cidade / local', 'city', record.city, 'text', 'maxlength="160"')}
     ${input('Data inicial', 'start', record.start, 'date', dateAttrs + ' required')}
     ${input('Data final · se durar mais de um dia', 'end', record.end, 'date', dateAttrs)}
-    ${select('Credencial', 'credential', credentials, record.credential)}
+    <div class="credential-field">
+      ${select('Credencial', 'credential', credentials, record.credential, 'aria-describedby="credential-help"')}
+      <small id="credential-help" aria-live="polite">${credentialDescriptions[record.credential] ?? credentialDescriptions.pending}</small>
+    </div>
     ${moneyInput('Limite para gastos no evento (R$)', 'limit', record.limit)}
   </div>
   ${record.id ? `<section class="event-premieres" aria-labelledby="event-premieres-title">
@@ -607,6 +610,7 @@ function validate(control) {
 form.addEventListener('input', event => {
   const control = event.target;
   validate(control);
+  if (control.name === 'credential') $('#credential-help', fields).textContent = credentialDescriptions[control.value];
   if (editedKind === 'event' && ['start', 'end'].includes(control.name)) {
     form.elements.end.setCustomValidity('');
   }

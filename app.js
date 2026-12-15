@@ -12,6 +12,12 @@ const cosplayStatuses = {
 };
 const taskStatuses = { planned: 'Não iniciada', active: 'Em andamento', done: 'Concluída' };
 const credentials = { pending: 'Pendente', confirmed: 'Consegui', denied: 'Não consegui', none: 'Não se aplica' };
+const credentialDescriptions = {
+  pending: 'Você ainda vai pedir a credencial ou está aguardando a resposta.',
+  confirmed: 'Sua credencial foi confirmada.',
+  denied: 'Você solicitou a credencial e ela não foi aprovada.',
+  none: 'Você vai participar sem usar credencial, por exemplo, com ingresso comum.'
+};
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const dateLabel = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
 const fullDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' });
@@ -168,12 +174,24 @@ function eventDateTile(record) {
   return `<span class="day-tile" aria-hidden="true"><strong>${start.getDate()}</strong><small>${monthShort}</small></span>`;
 }
 
+function credentialStatus(status) {
+  return `<span class="credential-status"><small>Credencial</small>${badge(credentials, status)}</span>`;
+}
+
+function credentialLegend() {
+  return `<details class="credential-legend">
+    <summary>O que significa cada status de credencial?</summary>
+    <dl>${Object.entries(credentialDescriptions).map(([key, description]) =>
+      `<div><dt>${badge(credentials, key)}</dt><dd>${description}</dd></div>`).join('')}</dl>
+  </details>`;
+}
+
 function eventRow(record) {
   const { budget, paid, pending, reserve } = eventFinance(record);
   return `<button class="card event-row" data-action="edit" data-id="${esc(record.id)}">
     ${eventDateTile(record)}
     <span class="card-body">
-      <span class="card-title"><strong>${esc(record.name)}</strong>${badge(credentials, record.credential)}</span>
+      <span class="card-title"><strong>${esc(record.name)}</strong>${credentialStatus(record.credential)}</span>
       <small>${range(record)}${record.city ? ' · ' + esc(record.city) : ''}</small>
       <small>${budget ? 'Orçamento ' + money(budget) + ' · ' : ''}
         <span class="${paid > 0 ? 'good' : ''}">Já pago ${money(paid)}</span>
@@ -196,7 +214,7 @@ function overviewEvent(record) {
   return `<li><button class="overview-row" data-action="edit" data-id="${esc(record.id)}">
     ${eventDateTile(record)}
     <span class="overview-record"><strong>${esc(record.name)}</strong><small>${esc(detail)}</small></span>
-    ${badge(credentials, record.credential)}
+    ${credentialStatus(record.credential)}
   </button></li>`;
 }
 
@@ -213,7 +231,7 @@ function home(cosplays, events) {
       </section>
       <section aria-labelledby="upcoming-title">
         <div class="section-head"><h2 id="upcoming-title">Próximos eventos</h2><button class="overview-link" data-page="events">Calendário <span aria-hidden="true">↗</span></button></div>
-        ${upcoming.length ? `<ul class="overview-list">${upcoming.slice(0, 4).map(overviewEvent).join('')}</ul>` : empty('Nenhum evento futuro cadastrado.')}
+        ${upcoming.length ? `<ul class="overview-list">${upcoming.slice(0, 4).map(overviewEvent).join('')}</ul>${credentialLegend()}` : empty('Nenhum evento futuro cadastrado.')}
       </section>
     </div>`;
 }
@@ -318,7 +336,7 @@ function calendar(events) {
       <div class="calendar">${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(label => '<div class="weekday">' + label + '</div>').join('')}${days}</div>
     </section>
     <section class="event-section"><div class="section-head"><h2>Eventos do mês</h2></div>
-      ${monthlyEvents.length ? `<div class="event-list">${monthlyEvents.map(eventRow).join('')}</div>` : empty('Nenhum evento neste mês. Selecione um dia para adicionar.')}
+      ${monthlyEvents.length ? `<div class="event-list">${monthlyEvents.map(eventRow).join('')}</div>${credentialLegend()}` : empty('Nenhum evento neste mês. Selecione um dia para adicionar.')}
     </section>
     ${paymentsDue(events, first, last)}`;
 }
