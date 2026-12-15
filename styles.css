@@ -223,6 +223,24 @@ legend { padding: 0 5px; font-weight: 700; }
 .task-column h3 { font-size: .85rem; margin-bottom: 5px; }
 .task-row { display: grid; gap: 5px; padding: 6px; margin: 4px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; }
 .task-row .icon-button { justify-self: end; }
+.cosplay-picker { border: 1px solid var(--line); border-radius: 3px; }
+.cosplay-picker summary { padding: 9px; cursor: pointer; }
+.cosplay-picker summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cosplay-picker summary small { display: block; margin-left: 1.15em; overflow-wrap: anywhere; }
+.picker-body { display: grid; gap: 6px; padding: 0 9px 9px; }
+.picker-options { display: grid; gap: 3px; max-height: 180px; overflow-y: auto; }
+.picker-options:empty { display: none; }
+.fields .picker-options label { grid-template-columns: auto minmax(0,1fr); align-items: center; align-content: center; gap: 8px; padding: 5px; font-size: .88rem; color: var(--text); min-height: 32px; cursor: pointer; overflow-wrap: anywhere; }
+.picker-options label:hover { background: var(--raised); }
+.picker-options label small { display: block; }
+.dialog-body .picker-options input { width: 1rem; height: 1rem; min-height: 0; margin: 0; accent-color: var(--accent); }
+.picker-empty { color: var(--muted); font-size: .8rem; }
+.picker-add { display: flex; gap: 5px; flex-wrap: wrap; }
+.picker-add input { flex: 1 1 130px; }
+@media (max-width: 620px) {
+  .fields .picker-options label { min-height: 42px; }
+  .cosplay-picker summary,.picker-add button { min-height: 44px; }
+}
 .work-days { justify-self: start; font-size: .78rem; padding: .33rem .46rem; }
 #work-calendar { width: min(420px, calc(100% - 22px)); }
 .work-calendar-body { padding: 12px clamp(12px, 3vw, 24px) 16px; }

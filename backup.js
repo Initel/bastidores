@@ -51,6 +51,14 @@ function validateBackup(file) {
         || item.costs.some(cost => !cost || typeof cost.name !== 'string'))) {
       throw new Error('O arquivo contém tarefas ou custos inválidos.');
     }
+    if (item.kind === 'cosplay' && ((item.typeTags != null && (!Array.isArray(item.typeTags)
+        || item.typeTags.some(type => typeof type !== 'string' || !type.trim())))
+        || (item.inventoryTools != null && (!Array.isArray(item.inventoryTools)
+          || item.inventoryTools.some(tool => !tool || typeof tool.id !== 'string' || typeof tool.name !== 'string')))
+        || (item.targetEvent != null && (typeof item.targetEvent.id !== 'string' || typeof item.targetEvent.name !== 'string'
+          || !backupDate(item.targetEvent.start))))) {
+      throw new Error('O arquivo contém vínculos de cosplay inválidos.');
+    }
     if (item.kind === 'tool' && (!Number.isSafeInteger(item.quantity) || item.quantity < 1)) {
       throw new Error('O arquivo contém uma ferramenta com quantidade inválida.');
     }

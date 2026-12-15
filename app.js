@@ -126,6 +126,18 @@ function cosplayCoverArt(record) {
     </span>`;
 }
 
+function linkedEvent(id) {
+  return records.find(record => record.kind === 'event' && record.id === id);
+}
+
+function cosplayTargetLabel(record) {
+  if (record.targetEvent) {
+    const event = linkedEvent(record.targetEvent.id) ?? record.targetEvent;
+    return event.name + (event.start ? ' · ' + dateLabel.format(localDate(event.start)) : '');
+  }
+  return record.due ? dateLabel.format(localDate(record.due)) : '';
+}
+
 function cosplayCard(record) {
   const name = record.name;
   const budget = cosplayBudget(record);
@@ -136,7 +148,7 @@ function cosplayCard(record) {
     ${cosplayCoverArt(record)}
     <span class="card-body">
       <span class="card-title"><strong>${esc(name)}</strong>${badge(cosplayStatuses, record.status)}</span>
-      <small>${esc([record.work, record.due ? dateLabel.format(localDate(record.due)) : ''].filter(Boolean).join(' · '))}</small>
+      <small>${esc([record.work, cosplayTargetLabel(record)].filter(Boolean).join(' · '))}</small>
       <span class="cost-pair">
         <span><small>Orçamento</small><strong>${budget === null ? '—' : money(budget)}</strong></span>
         <span><small>Gasto real</small><strong class="${budget !== null && actual > budget ? 'bad' : ''}">${money(actual)}</strong></span>
@@ -175,7 +187,7 @@ function eventRow(record) {
 function overviewCosplay(record) {
   return `<li><button class="card overview-cosplay" data-action="edit" data-id="${esc(record.id)}">
     ${cosplayCoverArt(record)}
-    <span class="card-body"><strong>${esc(record.name)}</strong>${record.work ? `<small>${esc(record.work)}</small>` : ''}${badge(cosplayStatuses, record.status)}</span>
+    <span class="card-body"><strong>${esc(record.name)}</strong>${record.work ? `<small>${esc(record.work)}</small>` : ''}${record.targetEvent ? `<small>${esc(cosplayTargetLabel(record))}</small>` : ''}${badge(cosplayStatuses, record.status)}</span>
   </button></li>`;
 }
 

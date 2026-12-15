@@ -130,14 +130,84 @@ function taskRow(task = {}) {
   </div>`;
 }
 
+const wearerChoices = { self: 'Eu mesmo', other: 'Outra pessoa' };
+const targetChoices = { event: 'Evento', date: 'Data específica' };
+const suggestedTypes = ['Roupa', 'Armadura', 'Props', 'Peruca', 'Maquiagem', 'Calçado', 'Acessórios', 'Eletrônica', 'Impressão 3D'];
+
+function targetFields(record) {
+  const wearer = record.wearer ?? '';
+  const wearerMode = record.wearerMode ?? (!wearer.trim() || ['eu', 'eu mesmo', 'eu mesma'].includes(fold(wearer.trim())) ? 'self' : 'other');
+  const events = records.filter(item => item.kind === 'event')
+    .sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name, 'pt-BR'));
+  const labels = Object.fromEntries(events.map(event => [
+    event.id, event.name + ' · ' + localDate(event.start).toLocaleDateString('pt-BR')
+  ]));
+  const target = record.targetEvent;
+  if (target && !Object.hasOwn(labels, target.id)) labels[target.id] = target.name + ' (evento removido)';
+  const targetMode = target || (!record.due && events.length) ? 'event' : 'date';
+  return `
+    ${select('Quem vai usar?', 'wearerMode', wearerChoices, wearerMode)}
+    <div id="cosplay-wearer-name">${input('Nome de quem vai usar', 'wearer', wearerMode === 'other' ? wearer : '', 'text', 'maxlength="120" required')}</div>
+    <div id="cosplay-target-mode">${select('Data-alvo por', 'targetMode', targetChoices, targetMode)}</div>
+    <div id="cosplay-target-event"><label>Evento da estreia
+      <select name="targetEventId">
+        <option value="">${events.length || target ? 'Selecione um evento' : 'Nenhum evento cadastrado'}</option>
+        ${options(labels, target?.id)}
+      </select>
+    </label></div>
+    <div id="cosplay-target-date">${input('Data-alvo', 'due', record.due, 'date', 'min="1900-01-01" max="9999-12-31"')}</div>`;
+}
+
+function pickerOption(name, choice) {
+  return `<label data-picker-option>
+    <input type="checkbox" name="${name}" value="${esc(choice.value)}" data-label="${esc(choice.label)}"${choice.selected ? ' checked' : ''}>
+    <span>${esc(choice.label)}${choice.note ? `<small>${esc(choice.note)}</small>` : ''}</span>
+  </label>`;
+}
+
+function cosplayPicker(name, title, choices, extra = '') {
+  return `<details class="cosplay-picker full" data-picker>
+    <summary><strong>${title}</strong><small data-picker-summary></small></summary>
+    <div class="picker-body">
+      <input type="search" data-picker-search aria-label="Buscar em ${title}" placeholder="Buscar">
+      <div class="picker-options">${choices.map(choice => pickerOption(name, choice)).join('')}</div>
+      <p class="picker-empty" data-picker-empty></p>
+      ${extra}
+    </div>
+  </details>`;
+}
+
+function typePicker(record) {
+  const saved = record.typeTags ?? (record.types ?? '').split(/[,;\n]/).map(type => type.trim()).filter(Boolean);
+  const selected = new Map(saved.map(type => [fold(type), type]));
+  const choices = new Map(suggestedTypes.map(type => [fold(type), type]));
+  for (const [key, value] of selected) choices.set(key, value);
+  return cosplayPicker('typeTag', 'Tipos', [...choices].map(([key, label]) => ({
+    value: label, label, selected: selected.has(key)
+  })), `<div class="picker-add">
+    <input id="custom-cosplay-type" aria-label="Novo tipo de cosplay" placeholder="Outro tipo" maxlength="60">
+    <button type="button" class="secondary" data-action="add-cosplay-type">Adicionar tipo</button>
+  </div>`);
+}
+
+function toolPicker(record) {
+  const selected = new Map((record.inventoryTools ?? []).map(tool => [tool.id, tool.name]));
+  const live = records.filter(item => item.kind === 'tool').sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const choices = live.map(tool => ({ value: tool.id, label: tool.name, selected: selected.has(tool.id) }));
+  const available = new Set(live.map(tool => tool.id));
+  for (const [id, label] of selected) {
+    if (!available.has(id)) choices.push({ value: id, label, selected: true, note: 'Removida do Inventário' });
+  }
+  return cosplayPicker('inventoryTool', 'Ferramentas do Inventário', choices);
+}
+
 function cosplayFields(record) {
   return `<div class="fields">
     ${input('Personagem', 'name', record.name, 'text', 'maxlength="120" required')}
     ${input('Obra', 'work', record.work, 'text', 'maxlength="120"')}
     ${select('Status', 'status', cosplayStatuses, record.status)}
-    ${input('Data-alvo', 'due', record.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
-    ${input('Tipos · ex. roupa, armadura, props', 'types', record.types, 'text', 'maxlength="200"')}
-    ${input('Quem vai usar', 'wearer', record.wearer, 'text', 'maxlength="120"')}
+    ${targetFields(record)}
+    ${typePicker(record)}
     <fieldset class="cover-fields full"><legend>Imagem de capa</legend>
       <div class="cover-editor">
         <label>Escolher foto <input id="cover-file" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-help"></label>
@@ -150,7 +220,8 @@ function cosplayFields(record) {
     </fieldset>
     ${moneyInput('Orçamento total (R$)', 'budget', record.budget)}
     ${textarea('Descrição e referências', 'notes', record.notes)}
-    ${textarea('Ferramentas', 'tools', record.tools)}
+    ${toolPicker(record)}
+    ${record.tools ? textarea('Ferramentas anotadas', 'tools', record.tools) : ''}
   </div>
   <fieldset><legend>Custos por item</legend>
     <div id="costs">${(record.costs ?? []).map(costRow).join('')}</div>
@@ -345,6 +416,64 @@ function confirmDeletion(open) {
   }
 }
 
+function syncCosplayTarget() {
+  const other = form.elements.wearerMode.value === 'other';
+  const mode = form.elements.targetMode;
+  const usesEvent = !other && mode.value === 'event';
+  const toggles = [
+    [form.elements.wearer, 'cosplay-wearer-name', other],
+    [mode, 'cosplay-target-mode', !other],
+    [form.elements.targetEventId, 'cosplay-target-event', usesEvent],
+    [form.elements.due, 'cosplay-target-date', !usesEvent]
+  ];
+  for (const [control, id, visible] of toggles) {
+    $('#' + id, fields).hidden = !visible;
+    control.disabled = !visible;
+  }
+}
+
+function syncCosplayPicker(picker) {
+  const search = fold($('[data-picker-search]', picker).value.trim());
+  const choices = [...picker.querySelectorAll('[data-picker-option]')];
+  const selected = [];
+  let matches = 0;
+  for (const option of choices) {
+    const checkbox = $('input', option);
+    option.hidden = !fold(checkbox.dataset.label).includes(search);
+    if (!option.hidden) matches++;
+    if (checkbox.checked) selected.push(checkbox.dataset.label);
+  }
+  $('[data-picker-summary]', picker).textContent = selected.join(', ') || 'Selecionar';
+  const empty = $('[data-picker-empty]', picker);
+  empty.hidden = matches > 0;
+  empty.textContent = choices.length ? 'Nenhum resultado.' : 'Cadastre ferramentas no Inventário para selecioná-las aqui.';
+}
+
+function addCosplayType() {
+  const input = $('#custom-cosplay-type', fields);
+  const type = input.value.trim();
+  if (!type) {
+    input.focus();
+    return;
+  }
+  const picker = input.closest('[data-picker]');
+  const existing = [...picker.querySelectorAll('[name="typeTag"]')].find(choice => fold(choice.value) === fold(type));
+  if (existing) existing.checked = true;
+  else $('.picker-options', picker).insertAdjacentHTML('beforeend', pickerOption('typeTag', {
+    value: type, label: type, selected: true
+  }));
+  $('[data-picker-search]', picker).value = '';
+  input.value = '';
+  syncCosplayPicker(picker);
+  input.focus();
+}
+
+form.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing || event.target.id !== 'custom-cosplay-type') return;
+  event.preventDefault();
+  addCosplayType();
+});
+
 function openEditor(kind, record, date, trigger) {
   imageRequest++;
   imageLoading = false;
@@ -362,6 +491,10 @@ function openEditor(kind, record, date, trigger) {
   deleteButton.hidden = !record;
   deleteButton.textContent = editor.remove;
   fields.innerHTML = editor.fields(draft);
+  if (kind === 'cosplay') {
+    syncCosplayTarget();
+    fields.querySelectorAll('[data-picker]').forEach(syncCosplayPicker);
+  }
   updateSummary();
   updateCoverPreview();
   dialog.showModal();
@@ -424,6 +557,9 @@ form.addEventListener('input', event => {
     form.elements.end.setCustomValidity('');
   }
   if (control.matches('[data-money]') || control.name === 'paymentStatus' || control.name === 'paymentCategory') updateSummary();
+  if (control.name === 'wearerMode' || control.name === 'targetMode') syncCosplayTarget();
+  const picker = control.closest('[data-picker]');
+  if (picker) syncCosplayPicker(picker);
   if (control.name === 'cover') updateCoverPreview();
 });
 
@@ -534,9 +670,18 @@ function getRecord() {
     status: $('[name="taskStatus"]', row).value,
     workDays: JSON.parse(row.dataset.workDays)
   }));
+  const wearerMode = value('wearerMode');
+  const targetId = value('targetEventId');
+  const event = targetId && linkedEvent(targetId);
+  const targetEvent = event ? { id: event.id, name: event.name, start: event.start }
+    : (targetId && editedRecord?.targetEvent?.id === targetId ? editedRecord.targetEvent : null);
+  const inventoryTools = [...fields.querySelectorAll('[name="inventoryTool"]:checked')].map(choice => ({
+    id: choice.value, name: choice.dataset.label
+  }));
   return {
-    ...base, work: value('work'), status: value('status'), due: value('due'),
-    types: value('types'), wearer: value('wearer'), cover: value('cover'), coverImage: draftCoverImage, tools: value('tools'),
+    ...base, work: value('work'), status: value('status'), due: value('due'), targetEvent,
+    typeTags: data.getAll('typeTag'), wearerMode, wearer: wearerMode === 'other' ? value('wearer') : 'Eu mesmo',
+    cover: value('cover'), coverImage: draftCoverImage, tools: value('tools'), inventoryTools,
     budget: num('budget'), costs, tasks
   };
 }
@@ -544,6 +689,7 @@ function getRecord() {
 function setBusy(busy) {
   dialog.toggleAttribute('aria-busy', busy);
   form.querySelectorAll('button, input, select, textarea').forEach(control => { control.disabled = busy; });
+  if (!busy && editedKind === 'cosplay') syncCosplayTarget();
 }
 
 async function commit(operation, record) {
@@ -613,6 +759,7 @@ form.addEventListener('click', event => {
     $('[data-action="add-payment"]', form).focus();
   }
   if (action === 'generate-payments') generateEventPayments();
+  if (action === 'add-cosplay-type') addCosplayType();
   if (action === 'work-calendar') openWorkCalendar(button);
   if (action === 'remove-row') {
     const row = button.closest('.cost-row, .task-row');
