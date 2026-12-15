@@ -41,7 +41,7 @@ function validateBackup(file) {
         || item.payments.some(payment => !payment || typeof payment.name !== 'string' || !payment.name.trim()
           || !Object.hasOwn(eventCategories, payment.category) || !Object.hasOwn(eventPaymentStatuses, payment.status)
           || !Number.isSafeInteger(payment.amount) || payment.amount <= 0
-          || (payment.due !== '' && !backupDate(payment.due))))) {
+          || (payment.due !== '' && !backupDate(payment.due)) || (payment.paidOn && !backupDate(payment.paidOn))))) {
       throw new Error('O arquivo contém pagamentos de eventos inválidos.');
     }
     if (item.kind === 'event' && item.reserveDates != null &&
@@ -54,7 +54,8 @@ function validateBackup(file) {
         || (item.productionDays != null && (!Number.isInteger(item.productionDays) || item.productionDays < 0 || item.productionDays > 36500))
         || item.tasks.some(task => !task || !Object.hasOwn(taskStatuses, task.status)
           || (task.workDays != null && (!Array.isArray(task.workDays) || !task.workDays.every(backupDate))))
-        || item.costs.some(cost => !cost || typeof cost.name !== 'string' || (cost.due && !backupDate(cost.due))))) {
+        || item.costs.some(cost => !cost || typeof cost.name !== 'string'
+          || (cost.due && !backupDate(cost.due)) || (cost.paidOn && !backupDate(cost.paidOn))))) {
       throw new Error('O arquivo contém tarefas ou custos inválidos.');
     }
     if (item.kind === 'cosplay' && ((item.typeTags != null && (!Array.isArray(item.typeTags)

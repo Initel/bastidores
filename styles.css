@@ -353,6 +353,10 @@ legend { padding: 0 5px; font-weight: 700; }
 #finance-settings { margin-bottom: 14px; }
 #finance-message:empty { display: none; }
 .finance-plan-summary p { margin-top: 6px; }
+#finance-results { margin-top: 18px; }
+.finance-event-month { display: grid; gap: 6px; margin-top: 12px; }
+.finance-missing-date { padding: 0 10px; }
+.paid-date { grid-column: 1/-1; max-width: 12rem; }
 .finance-months { display: grid; gap: 8px; margin-top: 14px; }
 .finance-month { border: 1px solid var(--line); border-radius: 3px; background: var(--panel); }
 .finance-month summary { padding: 10px; min-height: 44px; cursor: pointer; }

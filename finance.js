@@ -8,6 +8,10 @@ function financeSettings() {
   return records.find(record => record.kind === 'finance' && record.id === financeId);
 }
 
+function cosplayCostRemaining(cost) {
+  return Math.max(0, (cost.planned ?? 0) - (cost.actual ?? 0));
+}
+
 function plannedAmounts(source) {
   const charges = [];
   for (const record of source) {
@@ -23,7 +27,7 @@ function plannedAmounts(source) {
       }
       const { categories } = eventFinance(record);
       for (const [key, category] of Object.entries(categories)) {
-        const target = record.reserveDates?.[key] || (key === 'onSite' ? record.start : '');
+        const target = record.reserveDates?.[key] || record.start;
         add(category.reserve - (dated.get(key) ?? 0), target, 'Reserva · ' + eventCategories[key]);
       }
     }
@@ -32,7 +36,7 @@ function plannedAmounts(source) {
       const production = productionStartDate(finish, record.productionDays);
       let undatedTotal = 0;
       for (const cost of record.costs) {
-        const remaining = Math.max(0, (cost.planned ?? 0) - (cost.actual ?? 0));
+        const remaining = cosplayCostRemaining(cost);
         if (cost.due) add(remaining, cost.due, cost.name, true, finish);
         else undatedTotal += remaining;
       }
@@ -90,18 +94,84 @@ function financeProjection(charges, settings, today = iso()) {
   return {months, undated, total, minimum, regular, first, latest: Number.isFinite(latest) && latest >= first ? latest : null};
 }
 
-function financeChargeRows(charges, today) {
+function financeChargeRows(charges, paid = false, today = iso()) {
   return `<ul class="overview-list">${charges.map(charge => {
-    const late = charge.due && charge.due < today;
-    const date = charge.due ? dateLabel.format(localDate(charge.due)) : '';
+    const late = !paid && charge.due && charge.due < today;
+    const day = paid ? charge.paidOn : charge.due;
+    const date = day ? dateLabel.format(localDate(day)) : '';
     const finish = charge.finish ? 'Finalizar até ' + dateLabel.format(localDate(charge.finish)) : '';
     const detail = [charge.label, date, finish].filter(Boolean).join(' · ');
     return `<li><button type="button" class="overview-row finance-charge" data-action="edit" data-id="${esc(charge.id)}">
       <span class="overview-record"><strong>${esc(charge.name)}</strong><small>${esc(detail)}</small></span>
-      <span class="payment-due-amount"><strong>${money(charge.amount)}</strong>${late
+      <span class="payment-due-amount"><strong class="${paid ? 'good' : ''}">${money(charge.amount)}</strong>${late
         ? `<small class="bad">${charge.committed ? 'Vencido' : 'Prazo passou'}</small>` : ''}</span>
     </button></li>`;
   }).join('')}</ul>`;
+}
+
+function actualPayments(source) {
+  const paid = [];
+  for (const record of source) {
+    if (record.kind === 'event') {
+      for (const payment of record.payments ?? []) {
+        if (payment.status === 'paid' && payment.amount > 0) paid.push({
+          id: record.id, name: record.name, label: payment.name, amount: payment.amount, paidOn: payment.paidOn ?? ''
+        });
+      }
+    }
+    if (record.kind === 'cosplay') {
+      for (const item of record.costs) {
+        if (item.actual > 0) paid.push({
+          id: record.id, name: record.name, label: item.name, amount: item.actual, paidOn: item.paidOn ?? ''
+        });
+      }
+    }
+  }
+  return paid;
+}
+
+function paidByMonth() {
+  const recent = actualPayments(records).sort((a, b) => b.paidOn.localeCompare(a.paidOn));
+  if (!recent.length) return empty('Nenhum pagamento registrado.');
+  const months = new Map();
+  for (const payment of recent) {
+    const key = payment.paidOn.slice(0, 7);
+    if (!months.has(key)) months.set(key, []);
+    months.get(key).push(payment);
+  }
+  return [...months].map(([key, entries]) => {
+    const title = key ? monthLabel.format(localDate(key + '-01')) : 'Pagos sem data';
+    return `<details class="finance-month">
+      <summary><span class="${key ? 'month-label' : ''}">${title}</span><strong class="good">${money(itemTotal(entries, 'amount'))}</strong></summary>
+      ${key ? '' : '<p class="line-total finance-missing-date">Preencha a data na ficha para colocar o pagamento no mês em que ele saiu do bolso.</p>'}
+      ${financeChargeRows(entries, true)}
+    </details>`;
+  }).join('');
+}
+
+function plannedByEvent() {
+  const events = records.filter(record => record.kind === 'event').sort((a, b) => a.start.localeCompare(b.start));
+  const months = new Map();
+  for (const event of events) {
+    const { paid, reserve } = eventFinance(event);
+    const linked = records.filter(record => record.kind === 'cosplay' && record.targetEvent?.id === event.id)
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    const entries = [{ id: event.id, name: event.name, label: 'Evento', amount: paid + reserve }];
+    for (const cosplay of linked) {
+      const remaining = cosplay.costs.reduce((total, cost) => total + cosplayCostRemaining(cost), 0);
+      entries.push({ id: cosplay.id, name: cosplay.name, label: 'Cosplay vinculado', amount: remaining + itemTotal(cosplay.costs, 'actual') });
+    }
+    const key = event.start.slice(0, 7);
+    if (!months.has(key)) months.set(key, []);
+    months.get(key).push({ event, entries });
+  }
+  return [...months].map(([key, list]) => `<section class="finance-event-month">
+    <h3 class="month-label">${monthLabel.format(localDate(key + '-01'))}</h3>
+    ${list.map(({event, entries}) => `<details class="finance-month">
+      <summary><span>${esc(event.name)}</span><strong>${money(itemTotal(entries, 'amount'))}</strong></summary>
+      ${financeChargeRows(entries)}
+    </details>`).join('')}
+  </section>`).join('') || empty('Nenhum evento cadastrado.');
 }
 
 function financeResults(settings) {
@@ -113,7 +183,7 @@ function financeResults(settings) {
   const rows = [...plan.months].map(([index, row]) => `<details class="finance-month">
     <summary><span class="month-label">${monthLabel.format(localDate(contributionDate(index, 1)))}</span>
       <strong>${money(row.total)}</strong>${row.gap ? `<small class="bad">Falta até ${money(row.gap)} no prazo</small>` : ''}
-    </summary>${financeChargeRows(row.charges, today)}
+    </summary>${financeChargeRows(row.charges, false, today)}
   </details>`).join('');
   const first = plan.regular > 0 ? `<p>Primeira reserva prevista para <strong>${firstDate}</strong>.</p>` : '';
   const latest = latestDate ? `<p>No seu limite mensal, você pode começar até <strong>${latestDate}</strong>.</p>` : '';
@@ -130,7 +200,7 @@ function financeResults(settings) {
     ${plan.undated.length ? `<section class="event-section">
       <div class="section-head"><h2>Sem prazo definido</h2><strong>${money(itemTotal(plan.undated, 'amount'))}</strong></div>
       <p class="line-total">Adicione um vencimento ou uma data-alvo para esses valores entrarem no plano mensal.</p>
-      ${financeChargeRows(plan.undated, today)}
+      ${financeChargeRows(plan.undated, false, today)}
     </section>` : ''}`;
 }
 
@@ -143,11 +213,20 @@ function financePage() {
         ${moneyInput('Já tenho reservado (R$)', 'saved', settings.saved)}
         ${input('Dia do mês em que consigo guardar', 'day', settings.day ?? 1, 'number', 'min="1" max="31" step="1" required')}
       </div>
-      <p class="line-total">Informe o saldo disponível para esses projetos. A projeção usa os vencimentos registrados. Para o orçamento do evento, use as datas de reserva por categoria. Para o cosplay, o saldo sem vencimento usa o início da produção ou a data de finalização.</p>
+      <p class="line-total">Informe o saldo disponível para esses projetos. A projeção usa os vencimentos registrados. O orçamento usa o mês do evento quando a categoria está sem data de reserva. Para o cosplay, o saldo sem vencimento usa o início da produção ou a data de finalização.</p>
       <button type="submit" class="secondary"${financeSaving ? ' disabled' : ''}>Salvar planejamento</button>
       <p class="line-total" id="finance-message" role="status">${esc(financeMessage)}</p>
     </form>
-    <div id="finance-results">${financeResults(settings)}</div>`;
+    <section id="finance-paid" class="event-section" aria-labelledby="finance-paid-title">
+      <div class="section-head"><h2 id="finance-paid-title">Pagamentos realizados por mês</h2></div>
+      <div class="finance-months">${paidByMonth()}</div>
+    </section>
+    <div id="finance-results">${financeResults(settings)}</div>
+    <section id="finance-by-event" class="event-section" aria-labelledby="finance-events-title">
+      <div class="section-head"><h2 id="finance-events-title">Total previsto por evento</h2></div>
+      <p class="line-total">Reúne o evento e os cosplays vinculados no mês da estreia, incluindo o que já foi pago e o que falta reservar.</p>
+      ${plannedByEvent()}
+    </section>`;
 }
 
 function readFinanceSettings(form) {

@@ -40,6 +40,23 @@ function installmentFields(eventPayments = false) {
   </details>`;
 }
 
+function paidDateField(name, date) {
+  return `<div class="paid-date" data-paid-date>
+    ${input('Data do pagamento', name, date, 'date', 'min="1900-01-01" max="' + iso() + '"')}
+  </div>`;
+}
+
+function syncPaidDates() {
+  for (const wrapper of fields.querySelectorAll('[data-paid-date]')) {
+    const row = wrapper.parentElement;
+    const status = $('[name="paymentStatus"]', row);
+    const actual = $('[name="actual"]', row);
+    const paid = status ? status.value === 'paid' : toCents(actual.value) > 0;
+    wrapper.hidden = !paid;
+    $('input', wrapper).disabled = !paid;
+  }
+}
+
 function costRow(item = {}) {
   return `<div class="cost-row">
     ${input('Item', 'item', item.name, 'text', 'maxlength="150" required')}
@@ -47,6 +64,7 @@ function costRow(item = {}) {
     ${moneyInput('Pago (R$)', 'actual', item.actual)}
     ${input('Vencimento', 'costDue', item.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
     <button class="icon-button" type="button" data-action="remove-row" aria-label="Remover item de custo">×</button>
+    ${paidDateField('costPaidOn', item.paidOn)}
   </div>`;
 }
 
@@ -272,6 +290,7 @@ function eventPaymentRow(payment = {}) {
     ${input('Vencimento', 'paymentDue', payment.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
     ${select('Situação', 'paymentStatus', eventPaymentStatuses, payment.status)}
     <button class="icon-button" type="button" data-action="remove-payment" aria-label="Remover pagamento">×</button>
+    ${paidDateField('paymentPaidOn', payment.paidOn)}
   </div>`;
 }
 
@@ -325,7 +344,7 @@ function eventFields(record) {
     </div>
     <details class="event-reserve-dates"${Object.values(record.reserveDates ?? {}).some(Boolean) ? ' open' : ''}>
       <summary>Datas para reservar por categoria</summary>
-      <p class="line-total">Use as datas em que pretende ter o dinheiro disponível. As parcelas com vencimento seguem suas próprias datas.</p>
+      <p class="line-total">Sem uma data escolhida, a reserva fica no mês do evento. As parcelas com vencimento seguem suas próprias datas.</p>
       <div class="fields">
         ${Object.entries(eventCategories).map(([key, label]) =>
           input(label + ' · reservar até', 'reserve-' + key, record.reserveDates?.[key], 'date', dateAttrs)).join('')}
@@ -347,7 +366,8 @@ function eventPaymentsFromFields() {
     const value = name => $(`[name="${name}"]`, row).value.trim();
     return {
       name: value('paymentName'), category: value('paymentCategory'), amount: toCents(value('paymentAmount')) || 0,
-      due: value('paymentDue'), status: value('paymentStatus')
+      due: value('paymentDue'), status: value('paymentStatus'),
+      paidOn: value('paymentStatus') === 'paid' ? value('paymentPaidOn') : ''
     };
   });
 }
@@ -626,11 +646,13 @@ function cosplayCostsFromFields() {
   return [...fields.querySelectorAll('.cost-row')].map(row => ({
     name: $('[name="item"]', row).value.trim(),
     planned: amount(row, 'planned'), actual: amount(row, 'actual'),
-    due: $('[name="costDue"]', row).value
+    due: $('[name="costDue"]', row).value,
+    paidOn: amount(row, 'actual') > 0 ? $('[name="costPaidOn"]', row).value : ''
   }));
 }
 
 function updateSummary() {
+  syncPaidDates();
   if (editedKind === 'event') {
     updateEventFinance();
     return;
@@ -802,7 +824,10 @@ function getRecord() {
 function setBusy(busy) {
   dialog.toggleAttribute('aria-busy', busy);
   form.querySelectorAll('button, input, select, textarea').forEach(control => { control.disabled = busy; });
-  if (!busy && editedKind === 'cosplay') syncCosplayTarget();
+  if (!busy) {
+    syncPaidDates();
+    if (editedKind === 'cosplay') syncCosplayTarget();
+  }
 }
 
 async function commit(operation, record) {
