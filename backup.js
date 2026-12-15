@@ -30,7 +30,7 @@ function validateBackup(file) {
     const id = item?.id;
     if (typeof id !== 'string' || !/^[a-z0-9-]{1,100}$/i.test(id) || seen.has(id)
         || typeof item.name !== 'string' || !item.name.trim()
-        || !['cosplay', 'event', 'tool'].includes(item.kind)
+        || !['cosplay', 'event', 'tool', 'finance'].includes(item.kind)
         || encoder.encode(JSON.stringify(item)).length > 800000) {
       throw new Error('O arquivo contém um registro inválido ou grande demais.');
     }
@@ -46,9 +46,10 @@ function validateBackup(file) {
     }
     if (item.kind === 'cosplay' && (!Array.isArray(item.tasks) || !Array.isArray(item.costs)
         || (item.due && !backupDate(item.due))
+        || (item.productionDays != null && (!Number.isInteger(item.productionDays) || item.productionDays < 0 || item.productionDays > 36500))
         || item.tasks.some(task => !task || !Object.hasOwn(taskStatuses, task.status)
           || (task.workDays != null && (!Array.isArray(task.workDays) || !task.workDays.every(backupDate))))
-        || item.costs.some(cost => !cost || typeof cost.name !== 'string'))) {
+        || item.costs.some(cost => !cost || typeof cost.name !== 'string' || (cost.due && !backupDate(cost.due))))) {
       throw new Error('O arquivo contém tarefas ou custos inválidos.');
     }
     if (item.kind === 'cosplay' && ((item.typeTags != null && (!Array.isArray(item.typeTags)
@@ -61,6 +62,12 @@ function validateBackup(file) {
     }
     if (item.kind === 'tool' && (!Number.isSafeInteger(item.quantity) || item.quantity < 1)) {
       throw new Error('O arquivo contém uma ferramenta com quantidade inválida.');
+    }
+    if (item.kind === 'finance' && (item.id !== financeId
+        || !Number.isInteger(item.day) || item.day < 1 || item.day > 31
+        || [item.limit, item.saved].some(amount => amount != null
+          && (!Number.isSafeInteger(amount) || amount < 0 || amount > 99999999999)))) {
+      throw new Error('O arquivo contém um planejamento financeiro inválido.');
     }
     seen.add(id);
   }

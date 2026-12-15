@@ -1,0 +1,192 @@
+'use strict';
+
+const financeId = 'finance-plan';
+let financeSaving = false;
+let financeMessage = '';
+
+function financeSettings() {
+  return records.find(record => record.kind === 'finance' && record.id === financeId);
+}
+
+function plannedAmounts(source) {
+  const charges = [];
+  for (const record of source) {
+    const add = (amount, due, label, committed = false) => {
+      if (amount > 0) charges.push({ amount, due, label, committed, id: record.id, name: record.name });
+    };
+    if (record.kind === 'event') {
+      const dated = (record.payments ?? []).filter(payment => payment.status === 'pending' && payment.due);
+      for (const payment of dated) add(payment.amount, payment.due, payment.name, true);
+      const datedTotal = itemTotal(dated, 'amount');
+      add(eventFinance(record).reserve - datedTotal, record.start, 'Reserva para o evento');
+    }
+    if (record.kind === 'cosplay') {
+      const target = cosplayTargetDate(record);
+      const production = productionStartDate(target, record.productionDays);
+      let datedTotal = 0;
+      let openItems = 0;
+      for (const cost of record.costs) {
+        const remaining = Math.max(0, (cost.planned ?? 0) - (cost.actual ?? 0));
+        openItems += remaining;
+        if (cost.due) {
+          add(remaining, cost.due, cost.name, true);
+          datedTotal += remaining;
+        }
+      }
+      const budgetLeft = (cosplayBudget(record) ?? 0) - itemTotal(record.costs, 'actual');
+      add(Math.max(openItems, budgetLeft) - datedTotal, production || target,
+        production ? 'Reserva para iniciar a produção' : 'Reserva para o cosplay');
+    }
+  }
+  return charges;
+}
+
+function financeMonth(date) {
+  return Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
+}
+
+function contributionDate(monthIndex, day) {
+  const year = Math.floor(monthIndex / 12);
+  const month = monthIndex % 12;
+  const days = new Date(year, month + 1, 0, 12).getDate();
+  return iso(new Date(year, month, Math.min(day, days), 12));
+}
+
+function financeProjection(charges, settings, today = iso()) {
+  const dated = charges.filter(charge => charge.due).sort((a, b) => a.due.localeCompare(b.due));
+  const undated = charges.filter(charge => !charge.due);
+  const total = itemTotal(dated, 'amount');
+  const saved = settings.saved ?? 0;
+  const limit = settings.limit ?? null;
+  const day = settings.day ?? 1;
+  const current = financeMonth(today);
+  const first = contributionDate(current, day) >= today ? current : current + 1;
+  let billed = 0;
+  let minimum = 0;
+  let latest = Infinity;
+  const steps = dated.map(charge => {
+    const due = charge.due < today ? today : charge.due;
+    const month = financeMonth(due);
+    const slots = Math.max(0, month - first + (contributionDate(month, day) <= due ? 1 : 0));
+    billed += charge.amount;
+    const needed = Math.max(0, billed - saved);
+    if (slots > 0) minimum = Math.max(minimum, Math.ceil(needed / slots));
+    if (limit > 0 && needed > 0) latest = Math.min(latest, first + slots - Math.ceil(needed / limit));
+    return {charge, slots, month, billed};
+  });
+  const regular = limit === null ? minimum : Math.min(minimum, limit);
+  const months = new Map();
+  for (const step of steps) {
+    const added = Math.min(regular * step.slots, Math.max(0, total - saved));
+    const gap = Math.max(0, step.billed - saved - added);
+    if (!months.has(step.month)) months.set(step.month, { charges: [], total: 0, gap: 0 });
+    const row = months.get(step.month);
+    row.charges.push(step.charge);
+    row.total += step.charge.amount;
+    row.gap = Math.max(row.gap, gap);
+  }
+  return {months, undated, total, minimum, regular, first, latest: Number.isFinite(latest) && latest >= first ? latest : null};
+}
+
+function financeChargeRows(charges, today) {
+  return `<ul class="overview-list">${charges.map(charge => {
+    const late = charge.due && charge.due < today;
+    const date = charge.due ? dateLabel.format(localDate(charge.due)) : '';
+    const detail = [charge.label, date].filter(Boolean).join(' · ');
+    return `<li><button type="button" class="overview-row finance-charge" data-action="edit" data-id="${esc(charge.id)}">
+      <span class="overview-record"><strong>${esc(charge.name)}</strong><small>${esc(detail)}</small></span>
+      <span class="payment-due-amount"><strong>${money(charge.amount)}</strong>${late
+        ? `<small class="bad">${charge.committed ? 'Vencido' : 'Prazo passou'}</small>` : ''}</span>
+    </button></li>`;
+  }).join('')}</ul>`;
+}
+
+function financeResults(settings) {
+  const today = iso();
+  const plan = financeProjection(plannedAmounts(records), settings, today);
+  const firstDate = fullDate.format(localDate(contributionDate(plan.first, settings.day ?? 1)));
+  const latestDate = plan.latest == null ? '' : fullDate.format(localDate(contributionDate(plan.latest, settings.day ?? 1)));
+  const gaps = [...plan.months.values()].some(row => row.gap > 0);
+  const rows = [...plan.months].map(([index, row]) => `<details class="finance-month">
+    <summary><span class="month-label">${monthLabel.format(localDate(contributionDate(index, 1)))}</span>
+      <strong>${money(row.total)}</strong>${row.gap ? `<small class="bad">Falta até ${money(row.gap)} no prazo</small>` : ''}
+    </summary>${financeChargeRows(row.charges, today)}
+  </details>`).join('');
+  const first = plan.regular > 0 ? `<p>Primeira reserva prevista para <strong>${firstDate}</strong>.</p>` : '';
+  const latest = latestDate ? `<p>No seu limite mensal, você pode começar até <strong>${latestDate}</strong>.</p>` : '';
+  const warning = gaps ? '<p class="bad">Alguns prazos ficam descobertos com os valores e o dia de reserva informados. Abra o mês para ver os compromissos.</p>' : '';
+  const minimum = settings.limit != null && plan.minimum > settings.limit
+    ? `<p>Para os prazos que admitem aportes, o valor mensal calculado é de ${money(plan.minimum)}.</p>` : '';
+  return `${plan.total ? `<section class="sheet finance-plan-summary">
+    <div class="section-head"><h2>Plano de reserva</h2><strong>${money(plan.total)} em compromissos com prazo</strong></div>
+    ${plan.regular > 0 ? `<p><strong>${money(plan.regular)} por mês</strong>${settings.limit == null ? ' · estimativa' : ''}</p>` : ''}
+    ${first}${latest}${minimum}${warning}
+    ${!gaps && plan.regular === 0 ? '<p>O valor que você já guardou cobre os compromissos com prazo.</p>' : ''}
+  </section><section class="finance-months" aria-label="Compromissos por mês">${rows}</section>`
+    : empty('Nenhum valor a reservar com prazo definido.')}
+    ${plan.undated.length ? `<section class="event-section">
+      <div class="section-head"><h2>Sem prazo definido</h2><strong>${money(itemTotal(plan.undated, 'amount'))}</strong></div>
+      <p class="line-total">Adicione um vencimento ou uma data-alvo para esses valores entrarem no plano mensal.</p>
+      ${financeChargeRows(plan.undated, today)}
+    </section>` : ''}`;
+}
+
+function financePage() {
+  const settings = financeSettings() ?? {};
+  return `<header class="page-head"><div><h1>Planejamento financeiro</h1><p>Concilie os prazos de cosplays e eventos.</p></div></header>
+    <form id="finance-settings" class="sheet">
+      <div class="fields">
+        ${moneyInput('Posso separar até (R$) por mês', 'limit', settings.limit)}
+        ${moneyInput('Já tenho reservado (R$)', 'saved', settings.saved)}
+        ${input('Dia do mês em que consigo guardar', 'day', settings.day ?? 1, 'number', 'min="1" max="31" step="1" required')}
+      </div>
+      <p class="line-total">Informe o saldo disponível para esses projetos. A projeção usa os vencimentos registrados. O saldo restante entra até o início do evento ou da produção do cosplay, quando houver antecedência definida.</p>
+      <button type="submit" class="secondary"${financeSaving ? ' disabled' : ''}>Salvar planejamento</button>
+      <p class="line-total" id="finance-message" role="status">${esc(financeMessage)}</p>
+    </form>
+    <div id="finance-results">${financeResults(settings)}</div>`;
+}
+
+function readFinanceSettings(form) {
+  return {
+    limit: toCents(form.elements.limit.value), saved: toCents(form.elements.saved.value),
+    day: Number(form.elements.day.value)
+  };
+}
+
+main.addEventListener('input', event => {
+  const controls = event.target.closest('#finance-settings');
+  if (!controls) return;
+  if (event.target.matches('[data-money]')) validate(event.target);
+  if (controls.checkValidity()) $('#finance-results').innerHTML = financeResults(readFinanceSettings(controls));
+});
+
+main.addEventListener('submit', async event => {
+  const controls = event.target;
+  if (controls.id !== 'finance-settings') return;
+  event.preventDefault();
+  if (financeSaving) return;
+  controls.querySelectorAll('[data-money]').forEach(validate);
+  if (!controls.reportValidity()) return;
+  const previous = financeSettings();
+  const record = { id: financeId, kind: 'finance', name: 'Planejamento financeiro', updatedAt: Date.now(), ...readFinanceSettings(controls) };
+  financeSaving = true;
+  $('button[type="submit"]', controls).disabled = true;
+  try {
+    const saved = await backend.save(record, previous?.revision ?? null);
+    if ($('#shell').hidden) return;
+    records = records.filter(item => item.id !== financeId);
+    records.push(saved);
+    financeMessage = 'Planejamento salvo.';
+  } catch (error) {
+    financeMessage = error.code === 'record-changed' ? 'O planejamento mudou em outra aba. Confira os valores antes de tentar novamente.' :
+      'Não foi possível salvar o planejamento. Tente novamente.';
+    if (controls.isConnected) $('#finance-message', controls).textContent = financeMessage;
+  } finally {
+    financeSaving = false;
+    if (page === 'finance' && !$('#shell').hidden) {
+      if (financeMessage === 'Planejamento salvo.' || !controls.isConnected) render();
+      else $('button[type="submit"]', controls).disabled = false;
+    }
+  }
+});

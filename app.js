@@ -136,6 +136,18 @@ function linkedEvent(id) {
   return records.find(record => record.kind === 'event' && record.id === id);
 }
 
+function cosplayTargetDate(record) {
+  const event = record.targetEvent && (linkedEvent(record.targetEvent.id) ?? record.targetEvent);
+  return event?.start || record.due || '';
+}
+
+function productionStartDate(target, days) {
+  if (!target || !Number.isInteger(days) || days < 1) return '';
+  const start = localDate(target);
+  start.setDate(start.getDate() - days);
+  return iso(start);
+}
+
 function cosplayTargetLabel(record) {
   if (record.targetEvent) {
     const event = linkedEvent(record.targetEvent.id) ?? record.targetEvent;
@@ -357,6 +369,7 @@ function render() {
   const content = {
     cosplays: () => gallery(cosplays),
     events: () => calendar(events),
+    finance: financePage,
     inventory,
     home: () => home(cosplays, events)
   }[page]();

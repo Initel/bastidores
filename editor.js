@@ -25,11 +25,27 @@ function moneyInput(label, name, cents, extra = '') {
   return input(label, name, value, 'text', 'inputmode="decimal" maxlength="15" placeholder="0,00" data-money ' + extra);
 }
 
+function installmentFields(eventPayments = false) {
+  return `<details class="installment-generator">
+    <summary>${eventPayments ? 'Dividir em parcelas' : 'Dividir um novo custo em parcelas'}</summary>
+    <div class="fields">
+      ${input('Nome da despesa', 'installmentName', '', 'text', 'maxlength="140"')}
+      ${eventPayments ? select('Categoria', 'installmentCategory', eventCategories, 'other') : ''}
+      ${input('Valor total a parcelar (R$)', 'installmentTotal', '', 'text', 'inputmode="decimal" maxlength="15" placeholder="0,00"')}
+      ${select('Número de parcelas', 'installmentCount', Object.fromEntries(Array.from({length: 23}, (_, i) => [String(i + 2), String(i + 2)])), '2')}
+      ${input('Primeiro vencimento', 'installmentDue', '', 'date')}
+    </div>
+    <p class="line-total" id="installment-message" role="status"></p>
+    <button type="button" class="secondary" data-action="generate-payments">Gerar parcelas</button>
+  </details>`;
+}
+
 function costRow(item = {}) {
   return `<div class="cost-row">
     ${input('Item', 'item', item.name, 'text', 'maxlength="150" required')}
     ${moneyInput('Previsto (R$)', 'planned', item.planned)}
     ${moneyInput('Pago (R$)', 'actual', item.actual)}
+    ${input('Vencimento', 'costDue', item.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
     <button class="icon-button" type="button" data-action="remove-row" aria-label="Remover item de custo">×</button>
   </div>`;
 }
@@ -156,7 +172,12 @@ function targetFields(record) {
         ${options(labels, target?.id)}
       </select>
     </label></div>
-    <div id="cosplay-target-date">${input('Data-alvo', 'due', record.due, 'date', 'min="1900-01-01" max="9999-12-31"')}</div>`;
+    <div id="cosplay-target-date">${input('Data-alvo', 'due', record.due, 'date', 'min="1900-01-01" max="9999-12-31"')}</div>
+    <div class="production-field">
+      ${input('Antecedência de produção (dias corridos)', 'productionDays', record.productionDays, 'number',
+        'min="0" max="36500" step="1" aria-describedby="production-start"')}
+      <small id="production-start" aria-live="polite"></small>
+    </div>`;
 }
 
 function pickerOption(name, choice) {
@@ -228,6 +249,7 @@ function cosplayFields(record) {
     <div id="costs">${(record.costs ?? []).map(costRow).join('')}</div>
     <p class="line-total" id="cost-summary" aria-live="polite"></p>
     <button class="secondary" type="button" data-action="add-cost">＋ Adicionar custo</button>
+    ${installmentFields()}
   </fieldset>
   <fieldset><legend>Quadro de tarefas</legend>
     <p class="line-total" id="task-summary" aria-live="polite"></p>
@@ -304,18 +326,7 @@ function eventFields(record) {
     <p class="line-total">Use a categoria do orçamento para abater a previsão. Só os lançamentos com situação Pago entram em Já pago.</p>
     <div id="event-payments">${(record.payments ?? []).map(eventPaymentRow).join('')}</div>
     <button type="button" class="secondary" data-action="add-payment">＋ Adicionar pagamento</button>
-    <details class="installment-generator">
-      <summary>Dividir em parcelas</summary>
-      <div class="fields">
-        ${input('Nome da despesa', 'installmentName', '', 'text', 'maxlength="140"')}
-        ${select('Categoria', 'installmentCategory', eventCategories, 'other')}
-        ${input('Valor total a parcelar (R$)', 'installmentTotal', '', 'text', 'inputmode="decimal" maxlength="15" placeholder="0,00"')}
-        ${select('Número de parcelas', 'installmentCount', Object.fromEntries(Array.from({length: 23}, (_, i) => [String(i + 2), String(i + 2)])), '2')}
-        ${input('Primeiro vencimento', 'installmentDue', '', 'date')}
-      </div>
-      <p class="line-total" id="installment-message" role="status"></p>
-      <button type="button" class="secondary" data-action="generate-payments">Gerar parcelas</button>
-    </details>
+    ${installmentFields(true)}
   </fieldset>
   <div class="fields">${textarea('Observações', 'notes', record.notes)}</div>`;
 }
@@ -369,12 +380,12 @@ function updateEventFinance() {
   shopping.classList.toggle('bad', balance < 0);
 }
 
-function generateEventPayments() {
+function generateInstallments() {
   const name = form.elements.installmentName.value.trim();
   const total = toCents(form.elements.installmentTotal.value);
   const count = Number(form.elements.installmentCount.value);
   const first = localDate(form.elements.installmentDue.value);
-  const category = form.elements.installmentCategory.value;
+  const category = form.elements.installmentCategory?.value;
   const message = $('#installment-message');
   if (!name || !Number.isFinite(total) || total < count || Number.isNaN(first.getTime())
       || first.getFullYear() < 1900 || first.getFullYear() > 9999
@@ -392,9 +403,12 @@ function generateEventPayments() {
       due: iso(start), status: 'pending'
     };
   });
-  const list = $('#event-payments');
+  const forEvent = editedKind === 'event';
+  const list = $(forEvent ? '#event-payments' : '#costs');
   const firstNewIndex = list.children.length;
-  list.insertAdjacentHTML('beforeend', installments.map(eventPaymentRow).join(''));
+  const rows = forEvent ? installments.map(eventPaymentRow) : installments.map(({name, amount, due}) =>
+    costRow({ name, planned: amount, due }));
+  list.insertAdjacentHTML('beforeend', rows.join(''));
   form.elements.installmentName.value = '';
   form.elements.installmentTotal.value = '';
   form.elements.installmentDue.value = '';
@@ -449,6 +463,20 @@ function syncCosplayTarget() {
     $('#' + id, fields).hidden = !visible;
     control.disabled = !visible;
   }
+  updateProductionStart();
+}
+
+function updateProductionStart() {
+  const days = form.elements.productionDays.valueAsNumber;
+  const selected = form.elements.targetEventId;
+  const event = !selected.disabled && selected.value
+    ? (linkedEvent(selected.value) ?? (editedRecord?.targetEvent?.id === selected.value ? editedRecord.targetEvent : null))
+    : null;
+  const target = event?.start || (form.elements.due.disabled ? '' : form.elements.due.value);
+  const start = productionStartDate(target, days);
+  const label = start ? 'Início estimado da produção: ' + fullDate.format(localDate(start))
+    : 'Inclua as pausas entre os dias de trabalho.';
+  $('#production-start', fields).textContent = label;
 }
 
 function syncCosplayPicker(picker) {
@@ -616,6 +644,7 @@ form.addEventListener('input', event => {
   }
   if (control.matches('[data-money]') || control.name === 'paymentStatus' || control.name === 'paymentCategory') updateSummary();
   if (control.name === 'wearerMode' || control.name === 'targetMode') syncCosplayTarget();
+  if (['due', 'targetEventId', 'productionDays'].includes(control.name)) updateProductionStart();
   const picker = control.closest('[data-picker]');
   if (picker) syncCosplayPicker(picker);
   if (control.name === 'cover') updateCoverPreview();
@@ -721,7 +750,8 @@ function getRecord() {
   }
   const costs = [...fields.querySelectorAll('.cost-row')].map(row => ({
     name: $('[name="item"]', row).value.trim(),
-    planned: toCents($('[name="planned"]', row).value), actual: toCents($('[name="actual"]', row).value)
+    planned: toCents($('[name="planned"]', row).value), actual: toCents($('[name="actual"]', row).value),
+    due: $('[name="costDue"]', row).value
   }));
   const tasks = [...fields.querySelectorAll('.task-row')].map(row => ({
     name: $('[name="taskName"]', row).value.trim(), due: $('[name="taskDue"]', row).value,
@@ -738,6 +768,7 @@ function getRecord() {
   }));
   return {
     ...base, work: value('work'), status: value('status'), due: value('due'), targetEvent,
+    productionDays: value('productionDays') === '' ? null : Number(value('productionDays')),
     typeTags: data.getAll('typeTag'), wearerMode, wearer: wearerMode === 'other' ? value('wearer') : 'Eu mesmo',
     cover: value('cover'), coverImage: draftCoverImage, tools: value('tools'), inventoryTools,
     budget: num('budget'), costs, tasks
@@ -823,7 +854,7 @@ form.addEventListener('click', event => {
     button.closest('.event-payment').remove();
     $('[data-action="add-payment"]', form).focus();
   }
-  if (action === 'generate-payments') generateEventPayments();
+  if (action === 'generate-payments') generateInstallments();
   if (action === 'add-cosplay-type') addCosplayType();
   if (action === 'work-calendar') openWorkCalendar(button);
   if (action === 'remove-row') {

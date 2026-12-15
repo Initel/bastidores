@@ -28,7 +28,7 @@ jobs:
       - name: Separar os arquivos públicos
         run: |
           mkdir published
-          cp -- .nojekyll app.js backup.js config.js editor.js index.html storage.js styles.css theme.js published/
+          cp -- .nojekyll app.js backup.js config.js editor.js finance.js index.html storage.js styles.css theme.js published/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: published
