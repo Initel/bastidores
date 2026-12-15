@@ -30,7 +30,7 @@ function installmentFields(eventPayments = false) {
     <summary>${eventPayments ? 'Dividir em parcelas' : 'Dividir um novo custo em parcelas'}</summary>
     <div class="fields">
       ${input('Nome da despesa', 'installmentName', '', 'text', 'maxlength="140"')}
-      ${eventPayments ? select('Categoria', 'installmentCategory', eventCategories, 'other') : ''}
+      ${eventPayments ? select('Categoria', 'installmentCategory', eventCategories, 'other') : select('Parte do cosplay', 'installmentPart', {}, '')}
       ${input('Valor total a parcelar (R$)', 'installmentTotal', '', 'text', 'inputmode="decimal" maxlength="15" placeholder="0,00"')}
       ${select('Número de parcelas', 'installmentCount', Object.fromEntries(Array.from({length: 23}, (_, i) => [String(i + 2), String(i + 2)])), '2')}
       ${input('Primeiro vencimento', 'installmentDue', '', 'date')}
@@ -65,6 +65,7 @@ function costRow(item = {}) {
     ${input('Vencimento', 'costDue', item.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
     <button class="icon-button" type="button" data-action="remove-row" aria-label="Remover item de custo">×</button>
     ${paidDateField('costPaidOn', item.paidOn)}
+    <label class="cost-part-picker">Mover para parte<select name="costPart"></select></label>
   </div>`;
 }
 
@@ -169,6 +170,45 @@ const wearerChoices = { self: 'Eu mesmo', other: 'Outra pessoa' };
 const targetChoices = { event: 'Evento', date: 'Data específica' };
 const suggestedTypes = ['Roupa', 'Armadura', 'Props', 'Peruca', 'Maquiagem', 'Calçado', 'Acessórios', 'Eletrônica', 'Impressão 3D'];
 
+function costPartSection(part, items = []) {
+  return `<section class="cost-part" data-cost-part="${esc(part.id)}">
+    <div class="cost-part-head">
+      ${part.id ? input('Nome da parte', 'costPartName', part.name, 'text', 'maxlength="120" required') : '<h3>Sem parte</h3>'}
+      ${part.id ? '<button class="secondary" type="button" data-action="remove-cost-part">Remover parte</button>' : ''}
+    </div>
+    <div class="cost-part-items">${items.map(costRow).join('')}</div>
+    <p class="line-total" data-part-total></p>
+    <button class="secondary" type="button" data-action="add-cost">＋ Adicionar custo</button>
+  </section>`;
+}
+
+function costPartsMarkup(record) {
+  const parts = record.costParts ?? [];
+  const ids = new Set(parts.map(part => part.id));
+  const items = record.costs ?? [];
+  return costPartSection({id: ''}, items.filter(item => !ids.has(item.partId))) +
+    parts.map(part => costPartSection(part, items.filter(item => item.partId === part.id))).join('');
+}
+
+function costPartsFromFields() {
+  return [...fields.querySelectorAll('[data-cost-part]')].filter(section => section.dataset.costPart).map(section => ({
+    id: section.dataset.costPart, name: $('[name="costPartName"]', section).value.trim()
+  }));
+}
+
+function costPartItems(id) {
+  const part = [...fields.querySelectorAll('[data-cost-part]')].find(section => section.dataset.costPart === id);
+  return $('.cost-part-items', part);
+}
+
+function refreshCostPartOptions() {
+  const choices = Object.fromEntries([['', 'Sem parte'], ...costPartsFromFields().map(part => [part.id, part.name || 'Parte sem nome'])]);
+  for (const control of fields.querySelectorAll('[name="costPart"], [name="installmentPart"]')) {
+    const selected = control.closest('[data-cost-part]')?.dataset.costPart ?? control.value;
+    control.innerHTML = options(choices, selected);
+  }
+}
+
 function targetFields(record) {
   const wearer = record.wearer ?? '';
   const wearerMode = record.wearerMode ?? (!wearer.trim() || ['eu', 'eu mesmo', 'eu mesma'].includes(fold(wearer.trim())) ? 'self' : 'other');
@@ -267,9 +307,9 @@ function cosplayFields(record) {
     ${record.tools ? textarea('Ferramentas anotadas', 'tools', record.tools) : ''}
   </div>
   <fieldset><legend>Custos por item</legend>
-    <div id="costs">${(record.costs ?? []).map(costRow).join('')}</div>
     <p class="line-total" id="cost-summary" aria-live="polite"></p>
-    <button class="secondary" type="button" data-action="add-cost">＋ Adicionar custo</button>
+    <button class="secondary" type="button" data-action="add-cost-part">＋ Adicionar parte</button>
+    <div id="costs">${costPartsMarkup(record)}</div>
     ${installmentFields()}
   </fieldset>
   <fieldset><legend>Quadro de tarefas</legend>
@@ -435,11 +475,12 @@ function generateInstallments() {
     };
   });
   const forEvent = editedKind === 'event';
-  const list = $(forEvent ? '#event-payments' : '#costs');
+  const list = forEvent ? $('#event-payments') : costPartItems(form.elements.installmentPart.value);
   const firstNewIndex = list.children.length;
   const rows = forEvent ? installments.map(eventPaymentRow) : installments.map(({name, amount, due}) =>
     costRow({ name, planned: amount, due }));
   list.insertAdjacentHTML('beforeend', rows.join(''));
+  if (!forEvent) refreshCostPartOptions();
   form.elements.installmentName.value = '';
   form.elements.installmentTotal.value = '';
   form.elements.installmentDue.value = '';
@@ -617,6 +658,7 @@ function openEditor(kind, record, date, trigger) {
   fields.innerHTML = editor.fields(draft);
   if (kind === 'cosplay') {
     syncCosplayTarget();
+    refreshCostPartOptions();
     fields.querySelectorAll('[data-picker]').forEach(syncCosplayPicker);
   }
   updateSummary();
@@ -644,7 +686,7 @@ function cosplayCostsFromFields() {
     return Number.isFinite(value) ? value : null;
   };
   return [...fields.querySelectorAll('.cost-row')].map(row => ({
-    name: $('[name="item"]', row).value.trim(),
+    name: $('[name="item"]', row).value.trim(), partId: row.closest('[data-cost-part]').dataset.costPart,
     planned: amount(row, 'planned'), actual: amount(row, 'actual'),
     due: $('[name="costDue"]', row).value,
     paidOn: amount(row, 'actual') > 0 ? $('[name="costPaidOn"]', row).value : ''
@@ -666,6 +708,11 @@ function updateSummary() {
   summary.textContent = 'Orçamento ' + (budget === null ? '—' : money(budget)) + ' · Pago ' + money(actual) +
     (Number.isFinite(balance) ? (balance < 0 ? ' · Acima do orçamento em ' : ' · Saldo ') + money(Math.abs(balance)) : '');
   summary.classList.toggle('bad', balance < 0);
+  for (const section of fields.querySelectorAll('[data-cost-part]')) {
+    const items = costs.filter(item => item.partId === section.dataset.costPart);
+    $('[data-part-total]', section).textContent = items.length
+      ? 'Subtotal previsto ' + money(itemTotal(items, 'planned')) + ' · Pago ' + money(itemTotal(items, 'actual')) : '';
+  }
 
   const tasks = [...fields.querySelectorAll('.task-row')];
   const done = tasks.filter(row => $('[name="taskStatus"]', row).value === 'done').length;
@@ -687,6 +734,7 @@ function validate(control) {
 form.addEventListener('input', event => {
   const control = event.target;
   validate(control);
+  if (control.name === 'costPartName') refreshCostPartOptions();
   if (control.name === 'credential') $('#credential-help', fields).textContent = credentialDescriptions[control.value];
   if (editedKind === 'event' && ['start', 'end'].includes(control.name)) {
     form.elements.end.setCustomValidity('');
@@ -769,6 +817,13 @@ async function loadCover(control) {
 }
 
 form.addEventListener('change', event => {
+  const control = event.target;
+  if (control.name === 'costPart') {
+    costPartItems(control.value).append(control.closest('.cost-row'));
+    control.focus();
+    updateSummary();
+    return;
+  }
   if (event.target.id === 'cover-file') loadCover(event.target);
   if (event.target.name !== 'taskStatus') return;
   const column = $('[data-task-column="' + event.target.value + '"]', fields);
@@ -817,7 +872,7 @@ function getRecord() {
     typeTags: data.getAll('typeTag'), wearerMode, wearer: wearerMode === 'other' ? value('wearer') : 'Eu mesmo',
     cover: value('cover'), coverImage: draftCoverImage, tools: value('tools'), inventoryTools,
     ...(editedRecord?.budget != null ? { budget: editedRecord.budget } : {}),
-    costs: cosplayCostsFromFields(), tasks
+    costs: cosplayCostsFromFields(), costParts: costPartsFromFields(), tasks
   };
 }
 
@@ -889,10 +944,24 @@ form.addEventListener('click', event => {
   if (action === 'delete' && editedRecord) confirmDeletion(true);
   if (action === 'cancel-delete') confirmDeletion(false);
   if (action === 'confirm-delete' && editedRecord) commit('remove', editedRecord);
+  if (action === 'add-cost-part') {
+    const groups = $('#costs', fields);
+    groups.insertAdjacentHTML('beforeend', costPartSection({id: newId(), name: ''}));
+    refreshCostPartOptions();
+    $('[name="costPartName"]', groups.lastElementChild).focus();
+  }
+  if (action === 'remove-cost-part') {
+    const group = button.closest('[data-cost-part]');
+    costPartItems('').append(...$('.cost-part-items', group).children);
+    group.remove();
+    refreshCostPartOptions();
+    $('[data-action="add-cost-part"]', form).focus();
+  }
   if (action === 'add-cost' || action === 'add-task') {
     const addingCost = action === 'add-cost';
-    const area = $(addingCost ? '#costs' : '[data-task-column="planned"]', fields);
+    const area = addingCost ? $('.cost-part-items', button.closest('[data-cost-part]')) : $('[data-task-column="planned"]', fields);
     area.insertAdjacentHTML('beforeend', addingCost ? costRow() : taskRow());
+    if (addingCost) refreshCostPartOptions();
     $('input', area.lastElementChild).focus();
   }
   if (action === 'add-payment') {

@@ -54,7 +54,10 @@ function validateBackup(file) {
         || (item.productionDays != null && (!Number.isInteger(item.productionDays) || item.productionDays < 0 || item.productionDays > 36500))
         || item.tasks.some(task => !task || !Object.hasOwn(taskStatuses, task.status)
           || (task.workDays != null && (!Array.isArray(task.workDays) || !task.workDays.every(backupDate))))
-        || item.costs.some(cost => !cost || typeof cost.name !== 'string'
+        || (item.costParts != null && (!Array.isArray(item.costParts) || item.costParts.some(part =>
+          !part || typeof part.id !== 'string' || !part.id || typeof part.name !== 'string')
+          || new Set(item.costParts.map(part => part.id)).size !== item.costParts.length))
+        || item.costs.some(cost => !cost || typeof cost.name !== 'string' || (cost.partId != null && typeof cost.partId !== 'string')
           || (cost.due && !backupDate(cost.due)) || (cost.paidOn && !backupDate(cost.paidOn))))) {
       throw new Error('O arquivo contém tarefas ou custos inválidos.');
     }
