@@ -171,14 +171,14 @@ const targetChoices = { event: 'Evento', date: 'Data específica' };
 const suggestedTypes = ['Roupa', 'Armadura', 'Props', 'Peruca', 'Maquiagem', 'Calçado', 'Acessórios', 'Eletrônica', 'Impressão 3D'];
 
 function costPartSection(part, items = []) {
-  return `<section class="cost-part" data-cost-part="${esc(part.id)}">
+  return `<section class="cost-part" data-cost-part="${esc(part.id)}"${!part.id && !items.length ? ' hidden' : ''}>
     <div class="cost-part-head">
       ${part.id ? input('Nome da parte', 'costPartName', part.name, 'text', 'maxlength="120" required') : '<h3>Sem parte</h3>'}
       ${part.id ? '<button class="secondary" type="button" data-action="remove-cost-part">Remover parte</button>' : ''}
     </div>
     <div class="cost-part-items">${items.map(costRow).join('')}</div>
     <p class="line-total" data-part-total></p>
-    <button class="secondary" type="button" data-action="add-cost">＋ Adicionar custo</button>
+    ${part.id ? "<button class=\"secondary\" type=\"button\" data-action=\"add-cost\">＋ Adicionar custo</button>" : ''}
   </section>`;
 }
 
@@ -308,7 +308,10 @@ function cosplayFields(record) {
   </div>
   <fieldset><legend>Custos por item</legend>
     <p class="line-total" id="cost-summary" aria-live="polite"></p>
-    <button class="secondary" type="button" data-action="add-cost-part">＋ Adicionar parte</button>
+    <div class="actions">
+      <button class="secondary" type="button" data-action="add-cost-part">＋ Adicionar parte</button>
+      <button class="secondary" type="button" data-action="add-cost">＋ Adicionar custo sem parte</button>
+    </div>
     <div id="costs">${costPartsMarkup(record)}</div>
     ${installmentFields()}
   </fieldset>
@@ -486,6 +489,7 @@ function generateInstallments() {
   form.elements.installmentDue.value = '';
   message.textContent = '';
   message.closest('details').open = false;
+  updateSummary();
   $('input', list.children[firstNewIndex]).focus();
 }
 
@@ -710,6 +714,7 @@ function updateSummary() {
   summary.classList.toggle('bad', balance < 0);
   for (const section of fields.querySelectorAll('[data-cost-part]')) {
     const items = costs.filter(item => item.partId === section.dataset.costPart);
+    section.hidden = !section.dataset.costPart && !items.length;
     $('[data-part-total]', section).textContent = items.length
       ? 'Subtotal previsto ' + money(itemTotal(items, 'planned')) + ' · Pago ' + money(itemTotal(items, 'actual')) : '';
   }
@@ -820,8 +825,8 @@ form.addEventListener('change', event => {
   const control = event.target;
   if (control.name === 'costPart') {
     costPartItems(control.value).append(control.closest('.cost-row'));
-    control.focus();
     updateSummary();
+    control.focus();
     return;
   }
   if (event.target.id === 'cover-file') loadCover(event.target);
@@ -959,10 +964,13 @@ form.addEventListener('click', event => {
   }
   if (action === 'add-cost' || action === 'add-task') {
     const addingCost = action === 'add-cost';
-    const area = addingCost ? $('.cost-part-items', button.closest('[data-cost-part]')) : $('[data-task-column="planned"]', fields);
+    const area = addingCost ? costPartItems(button.closest('[data-cost-part]')?.dataset.costPart ?? '')
+      : $('[data-task-column="planned"]', fields);
     area.insertAdjacentHTML('beforeend', addingCost ? costRow() : taskRow());
     if (addingCost) refreshCostPartOptions();
+    updateSummary();
     $('input', area.lastElementChild).focus();
+    return;
   }
   if (action === 'add-payment') {
     const list = $('#event-payments');
@@ -973,7 +981,10 @@ form.addEventListener('click', event => {
     button.closest('.event-payment').remove();
     $('[data-action="add-payment"]', form).focus();
   }
-  if (action === 'generate-payments') generateInstallments();
+  if (action === 'generate-payments') {
+    generateInstallments();
+    return;
+  }
   if (action === 'add-cosplay-type') addCosplayType();
   if (action === 'work-calendar') openWorkCalendar(button);
   if (action === 'remove-row') {
@@ -981,8 +992,10 @@ form.addEventListener('click', event => {
     const target = $('.icon-button', row.nextElementSibling ?? row.previousElementSibling ?? row)
       || $('[data-action="' + (row.matches('.cost-row') ? 'add-cost' : 'add-task') + '"]', form);
     row.remove();
+    updateSummary();
     if (target.isConnected) target.focus();
     else $('[data-action="' + (row.matches('.cost-row') ? 'add-cost' : 'add-task') + '"]', form).focus();
+    return;
   }
   updateSummary();
 });
