@@ -384,9 +384,9 @@ legend { padding: 0 5px; font-weight: 700; }
 .event-reserve-table tbody tr:last-child > * { border-bottom: 0; }
 .event-payment { display: grid; grid-template-columns: minmax(0,1.5fr) repeat(4,minmax(0,1fr)) auto; gap: 6px; align-items: end; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .event-payment label { display: grid; gap: 3px; color: var(--muted); font-size: .79rem; }
-.installment-generator { margin-top: 10px; }
-.installment-generator summary { color: var(--muted); cursor: pointer; font-size: .86rem; }
-.installment-generator[open] summary { margin-bottom: 8px; }
+.installment-generator,.event-reserve-dates { margin-top: 10px; }
+.installment-generator summary,.event-reserve-dates summary { color: var(--muted); cursor: pointer; font-size: .86rem; }
+.installment-generator[open] summary,.event-reserve-dates[open] summary { margin-bottom: 8px; }
 .payment-due-amount { text-align: right; }
 .payment-due-amount small { display: block; }
 @media (max-width: 620px) {

@@ -173,6 +173,10 @@ function targetFields(record) {
       </select>
     </label></div>
     <div id="cosplay-target-date">${input('Data-alvo', 'due', record.due, 'date', 'min="1900-01-01" max="9999-12-31"')}</div>
+    <div id="cosplay-finish-date" class="production-field">
+      ${input('Finalizar até', 'finishDate', record.finishDate, 'date', 'min="1899-12-31" max="9999-12-31" aria-describedby="cosplay-finish-help"')}
+      <small id="cosplay-finish-help"></small>
+    </div>
     <div class="production-field">
       ${input('Antecedência de produção (dias corridos)', 'productionDays', record.productionDays, 'number',
         'min="0" max="36500" step="1" aria-describedby="production-start"')}
@@ -319,6 +323,14 @@ function eventFields(record) {
       ${moneyInput('Transporte (R$)', 'transport', record.transport)}
       ${moneyInput('Gastos no evento (R$)', 'onSite', record.onSite)}
     </div>
+    <details class="event-reserve-dates"${Object.values(record.reserveDates ?? {}).some(Boolean) ? ' open' : ''}>
+      <summary>Datas para reservar por categoria</summary>
+      <p class="line-total">Use as datas em que pretende ter o dinheiro disponível. As parcelas com vencimento seguem suas próprias datas.</p>
+      <div class="fields">
+        ${Object.entries(eventCategories).map(([key, label]) =>
+          input(label + ' · reservar até', 'reserve-' + key, record.reserveDates?.[key], 'date', dateAttrs)).join('')}
+      </div>
+    </details>
   </fieldset>
   <fieldset>
     <legend>Pagamentos e parcelas</legend>
@@ -456,6 +468,7 @@ function syncCosplayTarget() {
     [form.elements.wearer, 'cosplay-wearer-name', other],
     [mode, 'cosplay-target-mode', !other],
     [form.elements.targetEventId, 'cosplay-target-event', usesEvent],
+    [form.elements.finishDate, 'cosplay-finish-date', usesEvent],
     [form.elements.due, 'cosplay-target-date', !usesEvent]
   ];
   for (const [control, id, visible] of toggles) {
@@ -472,10 +485,17 @@ function updateProductionStart() {
     ? (linkedEvent(selected.value) ?? (editedRecord?.targetEvent?.id === selected.value ? editedRecord.targetEvent : null))
     : null;
   const target = event?.start || (form.elements.due.disabled ? '' : form.elements.due.value);
-  const start = productionStartDate(target, days);
-  const label = start ? 'Início estimado da produção: ' + fullDate.format(localDate(start))
+  const finishField = form.elements.finishDate;
+  const latest = event ? cosplayFinishDate(target, '', true) : '';
+  finishField.max = latest || '9999-12-31';
+  $('#cosplay-finish-help', fields).textContent = latest
+    ? 'Em branco, vale a véspera da estreia: ' + fullDate.format(localDate(latest)) + '.'
+    : 'Selecione um evento para definir o último dia de produção.';
+  const finish = cosplayFinishDate(target, finishField.value, Boolean(event));
+  const start = productionStartDate(finish, days);
+  $('#production-start', fields).textContent = start
+    ? 'Início estimado: ' + fullDate.format(localDate(start)) + ' · finalizar até ' + fullDate.format(localDate(finish)) + '.'
     : 'Inclua as pausas entre os dias de trabalho.';
-  $('#production-start', fields).textContent = label;
 }
 
 function syncCosplayPicker(picker) {
@@ -651,7 +671,7 @@ form.addEventListener('input', event => {
   }
   if (control.matches('[data-money]') || control.name === 'paymentStatus' || control.name === 'paymentCategory') updateSummary();
   if (control.name === 'wearerMode' || control.name === 'targetMode') syncCosplayTarget();
-  if (['due', 'targetEventId', 'productionDays'].includes(control.name)) updateProductionStart();
+  if (['due', 'targetEventId', 'productionDays', 'finishDate'].includes(control.name)) updateProductionStart();
   const picker = control.closest('[data-picker]');
   if (picker) syncCosplayPicker(picker);
   if (control.name === 'cover') updateCoverPreview();
@@ -747,6 +767,7 @@ function getRecord() {
     return {
       ...base, city: value('city'), start: value('start'), end: value('end') || value('start'),
       credential: value('credential'), limit: num('limit'),
+      reserveDates: Object.fromEntries(Object.keys(eventCategories).map(key => [key, value('reserve-' + key)]).filter(([, date]) => date)),
       ...Object.fromEntries(eventKeys.map(key => [key, num(key)])), payments: eventPaymentsFromFields()
     };
   }
@@ -770,7 +791,7 @@ function getRecord() {
   }));
   return {
     ...base, work: value('work'), status: value('status'), due: value('due'), targetEvent,
-    productionDays: value('productionDays') === '' ? null : Number(value('productionDays')),
+    finishDate: value('finishDate'), productionDays: value('productionDays') === '' ? null : Number(value('productionDays')),
     typeTags: data.getAll('typeTag'), wearerMode, wearer: wearerMode === 'other' ? value('wearer') : 'Eu mesmo',
     cover: value('cover'), coverImage: draftCoverImage, tools: value('tools'), inventoryTools,
     ...(editedRecord?.budget != null ? { budget: editedRecord.budget } : {}),
@@ -808,6 +829,7 @@ async function commit(operation, record) {
 form.addEventListener('submit', event => {
   event.preventDefault();
   form.querySelectorAll('input').forEach(validate);
+  if (editedKind === 'cosplay') updateProductionStart();
   if (imageLoading || !$('#delete-confirmation').hidden || !form.reportValidity()) return;
   const record = getRecord();
   if (record.kind === 'event' && record.end < record.start) {

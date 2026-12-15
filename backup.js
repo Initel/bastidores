@@ -44,8 +44,13 @@ function validateBackup(file) {
           || (payment.due !== '' && !backupDate(payment.due))))) {
       throw new Error('O arquivo contém pagamentos de eventos inválidos.');
     }
+    if (item.kind === 'event' && item.reserveDates != null &&
+        (typeof item.reserveDates !== 'object' || Array.isArray(item.reserveDates) || Object.entries(item.reserveDates)
+          .some(([category, date]) => !Object.hasOwn(eventCategories, category) || !backupDate(date)))) {
+      throw new Error('O arquivo contém datas de reserva de eventos inválidas.');
+    }
     if (item.kind === 'cosplay' && (!Array.isArray(item.tasks) || !Array.isArray(item.costs)
-        || (item.due && !backupDate(item.due))
+        || (item.due && !backupDate(item.due)) || (item.finishDate && !backupDate(item.finishDate))
         || (item.productionDays != null && (!Number.isInteger(item.productionDays) || item.productionDays < 0 || item.productionDays > 36500))
         || item.tasks.some(task => !task || !Object.hasOwn(taskStatuses, task.status)
           || (task.workDays != null && (!Array.isArray(task.workDays) || !task.workDays.every(backupDate))))

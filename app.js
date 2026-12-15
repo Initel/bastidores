@@ -147,6 +147,13 @@ function productionStartDate(target, days) {
   return iso(start);
 }
 
+function cosplayFinishDate(target, explicit = '', linked = false) {
+  if (!target) return '';
+  if (!linked) return target;
+  const latest = productionStartDate(target, 1);
+  return explicit && explicit < latest ? explicit : latest;
+}
+
 function cosplayTargetLabel(record) {
   if (record.targetEvent) {
     const event = linkedEvent(record.targetEvent.id) ?? record.targetEvent;

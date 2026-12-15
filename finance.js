@@ -11,26 +11,33 @@ function financeSettings() {
 function plannedAmounts(source) {
   const charges = [];
   for (const record of source) {
-    const add = (amount, due, label, committed = false) => {
-      if (amount > 0) charges.push({ amount, due, label, committed, id: record.id, name: record.name });
+    const add = (amount, due, label, committed = false, finish = '') => {
+      if (amount > 0) charges.push({ amount, due, label, committed, finish, id: record.id, name: record.name });
     };
     if (record.kind === 'event') {
-      const dated = (record.payments ?? []).filter(payment => payment.status === 'pending' && payment.due);
-      for (const payment of dated) add(payment.amount, payment.due, payment.name, true);
-      const datedTotal = itemTotal(dated, 'amount');
-      add(eventFinance(record).reserve - datedTotal, record.start, 'Reserva para o evento');
+      const dated = new Map();
+      for (const payment of record.payments ?? []) {
+        if (payment.status !== 'pending' || !payment.due) continue;
+        add(payment.amount, payment.due, payment.name, true);
+        dated.set(payment.category, (dated.get(payment.category) ?? 0) + payment.amount);
+      }
+      const { categories } = eventFinance(record);
+      for (const [key, category] of Object.entries(categories)) {
+        const target = record.reserveDates?.[key] || (key === 'onSite' ? record.start : '');
+        add(category.reserve - (dated.get(key) ?? 0), target, 'Reserva · ' + eventCategories[key]);
+      }
     }
     if (record.kind === 'cosplay') {
-      const target = cosplayTargetDate(record);
-      const production = productionStartDate(target, record.productionDays);
+      const finish = cosplayFinishDate(cosplayTargetDate(record), record.finishDate, Boolean(record.targetEvent));
+      const production = productionStartDate(finish, record.productionDays);
       let undatedTotal = 0;
       for (const cost of record.costs) {
         const remaining = Math.max(0, (cost.planned ?? 0) - (cost.actual ?? 0));
-        if (cost.due) add(remaining, cost.due, cost.name, true);
+        if (cost.due) add(remaining, cost.due, cost.name, true, finish);
         else undatedTotal += remaining;
       }
-      add(undatedTotal, production || target,
-        production ? 'Reserva para iniciar a produção' : 'Reserva para o cosplay');
+      add(undatedTotal, production || finish,
+        production ? 'Reserva para iniciar a produção' : 'Reserva para o cosplay', false, finish);
     }
   }
   return charges;
@@ -87,7 +94,8 @@ function financeChargeRows(charges, today) {
   return `<ul class="overview-list">${charges.map(charge => {
     const late = charge.due && charge.due < today;
     const date = charge.due ? dateLabel.format(localDate(charge.due)) : '';
-    const detail = [charge.label, date].filter(Boolean).join(' · ');
+    const finish = charge.finish ? 'Finalizar até ' + dateLabel.format(localDate(charge.finish)) : '';
+    const detail = [charge.label, date, finish].filter(Boolean).join(' · ');
     return `<li><button type="button" class="overview-row finance-charge" data-action="edit" data-id="${esc(charge.id)}">
       <span class="overview-record"><strong>${esc(charge.name)}</strong><small>${esc(detail)}</small></span>
       <span class="payment-due-amount"><strong>${money(charge.amount)}</strong>${late
@@ -135,7 +143,7 @@ function financePage() {
         ${moneyInput('Já tenho reservado (R$)', 'saved', settings.saved)}
         ${input('Dia do mês em que consigo guardar', 'day', settings.day ?? 1, 'number', 'min="1" max="31" step="1" required')}
       </div>
-      <p class="line-total">Informe o saldo disponível para esses projetos. A projeção usa os vencimentos registrados. O saldo restante entra até o início do evento ou da produção do cosplay, quando houver antecedência definida.</p>
+      <p class="line-total">Informe o saldo disponível para esses projetos. A projeção usa os vencimentos registrados. Para o orçamento do evento, use as datas de reserva por categoria. Para o cosplay, o saldo sem vencimento usa o início da produção ou a data de finalização.</p>
       <button type="submit" class="secondary"${financeSaving ? ' disabled' : ''}>Salvar planejamento</button>
       <p class="line-total" id="finance-message" role="status">${esc(financeMessage)}</p>
     </form>
