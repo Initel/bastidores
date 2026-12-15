@@ -57,8 +57,7 @@ function itemTotal(items, key) {
 }
 
 function cosplayBudget(record) {
-  return record.budget ?? (record.costs.some(item => item.planned !== null)
-    ? itemTotal(record.costs, 'planned') : null);
+  return record.costs.some(item => Number.isFinite(item.planned)) ? itemTotal(record.costs, 'planned') : null;
 }
 
 function eventFinance(record) {

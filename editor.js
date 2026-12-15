@@ -240,7 +240,6 @@ function cosplayFields(record) {
       </div>
       <img id="cover-preview" alt="Prévia da capa" referrerpolicy="no-referrer" hidden>
     </fieldset>
-    ${moneyInput('Orçamento total (R$)', 'budget', record.budget)}
     ${textarea('Descrição e referências', 'notes', record.notes)}
     ${toolPicker(record)}
     ${record.tools ? textarea('Ferramentas anotadas', 'tools', record.tools) : ''}
@@ -599,6 +598,18 @@ function toCents(text) {
   return cents <= 99999999999 ? cents : NaN;
 }
 
+function cosplayCostsFromFields() {
+  const amount = (row, name) => {
+    const value = toCents($(`[name="${name}"]`, row).value);
+    return Number.isFinite(value) ? value : null;
+  };
+  return [...fields.querySelectorAll('.cost-row')].map(row => ({
+    name: $('[name="item"]', row).value.trim(),
+    planned: amount(row, 'planned'), actual: amount(row, 'actual'),
+    due: $('[name="costDue"]', row).value
+  }));
+}
+
 function updateSummary() {
   if (editedKind === 'event') {
     updateEventFinance();
@@ -606,15 +617,11 @@ function updateSummary() {
   }
   const summary = $('#cost-summary');
   if (!summary) return;
-  const rows = [...fields.querySelectorAll('.cost-row')];
-  const sum = key => rows.reduce((total, row) => total + (toCents($('[name="' + key + '"]', row).value) || 0), 0);
-  const planned = sum('planned');
-  const actual = sum('actual');
-  const enteredBudget = toCents(form.elements.budget.value);
-  const hasEstimate = rows.some(row => $('[name="planned"]', row).value.trim());
-  const budget = enteredBudget ?? (hasEstimate ? planned : null);
+  const costs = cosplayCostsFromFields();
+  const budget = cosplayBudget({ costs });
+  const actual = itemTotal(costs, 'actual');
   const balance = budget === null ? null : budget - actual;
-  summary.textContent = 'Previsto nos itens ' + money(planned) + ' · Pago ' + money(actual) +
+  summary.textContent = 'Orçamento ' + (budget === null ? '—' : money(budget)) + ' · Pago ' + money(actual) +
     (Number.isFinite(balance) ? (balance < 0 ? ' · Acima do orçamento em ' : ' · Saldo ') + money(Math.abs(balance)) : '');
   summary.classList.toggle('bad', balance < 0);
 
@@ -748,11 +755,6 @@ function getRecord() {
       ...base, quantity: Number(value('quantity')), category: value('category'), location: value('location')
     };
   }
-  const costs = [...fields.querySelectorAll('.cost-row')].map(row => ({
-    name: $('[name="item"]', row).value.trim(),
-    planned: toCents($('[name="planned"]', row).value), actual: toCents($('[name="actual"]', row).value),
-    due: $('[name="costDue"]', row).value
-  }));
   const tasks = [...fields.querySelectorAll('.task-row')].map(row => ({
     name: $('[name="taskName"]', row).value.trim(), due: $('[name="taskDue"]', row).value,
     status: $('[name="taskStatus"]', row).value,
@@ -771,7 +773,8 @@ function getRecord() {
     productionDays: value('productionDays') === '' ? null : Number(value('productionDays')),
     typeTags: data.getAll('typeTag'), wearerMode, wearer: wearerMode === 'other' ? value('wearer') : 'Eu mesmo',
     cover: value('cover'), coverImage: draftCoverImage, tools: value('tools'), inventoryTools,
-    budget: num('budget'), costs, tasks
+    ...(editedRecord?.budget != null ? { budget: editedRecord.budget } : {}),
+    costs: cosplayCostsFromFields(), tasks
   };
 }
 

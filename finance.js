@@ -23,18 +23,13 @@ function plannedAmounts(source) {
     if (record.kind === 'cosplay') {
       const target = cosplayTargetDate(record);
       const production = productionStartDate(target, record.productionDays);
-      let datedTotal = 0;
-      let openItems = 0;
+      let undatedTotal = 0;
       for (const cost of record.costs) {
         const remaining = Math.max(0, (cost.planned ?? 0) - (cost.actual ?? 0));
-        openItems += remaining;
-        if (cost.due) {
-          add(remaining, cost.due, cost.name, true);
-          datedTotal += remaining;
-        }
+        if (cost.due) add(remaining, cost.due, cost.name, true);
+        else undatedTotal += remaining;
       }
-      const budgetLeft = (cosplayBudget(record) ?? 0) - itemTotal(record.costs, 'actual');
-      add(Math.max(openItems, budgetLeft) - datedTotal, production || target,
+      add(undatedTotal, production || target,
         production ? 'Reserva para iniciar a produção' : 'Reserva para o cosplay');
     }
   }
