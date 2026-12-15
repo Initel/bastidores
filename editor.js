@@ -3,6 +3,7 @@
 let editedRecord;
 let editedKind;
 let returnFocus;
+let eventDraft;
 let draftCoverImage = '';
 let imageRequest = 0;
 let imageLoading = false;
@@ -249,6 +250,17 @@ function eventPaymentRow(payment = {}) {
   </div>`;
 }
 
+function eventPremieres(eventId) {
+  const premieres = records.filter(record => record.kind === 'cosplay' && record.targetEvent?.id === eventId)
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  if (!premieres.length) return '<p class="line-total">Nenhum cosplay vinculado a este evento.</p>';
+  return `<ul class="event-premiere-list">${premieres.map(cosplay => `<li>
+    <button type="button" class="event-premiere" data-action="open-premiere" data-id="${esc(cosplay.id)}">
+      <span>${esc(cosplay.name)}</span>${badge(cosplayStatuses, cosplay.status)}<span aria-hidden="true">›</span>
+    </button>
+  </li>`).join('')}</ul>`;
+}
+
 function eventFields(record) {
   const dateAttrs = 'min="1900-01-01" max="9999-12-31"';
   return `<div class="fields">
@@ -259,6 +271,10 @@ function eventFields(record) {
     ${select('Credencial', 'credential', credentials, record.credential)}
     ${moneyInput('Limite para gastos no evento (R$)', 'limit', record.limit)}
   </div>
+  ${record.id ? `<section class="event-premieres" aria-labelledby="event-premieres-title">
+    <h3 id="event-premieres-title" tabindex="-1">Estreias de cosplay</h3>
+    <div id="event-premieres">${eventPremieres(record.id)}</div>
+  </section>` : ''}
   <section class="event-finance" aria-label="Resumo financeiro">
     <dl id="event-finance" aria-live="polite"></dl>
     <small id="event-shopping"></small>
@@ -474,6 +490,50 @@ form.addEventListener('keydown', event => {
   addCosplayType();
 });
 
+function setEditorHeading(kind, record) {
+  const editor = editorKinds[kind];
+  $('#editor-kind').textContent = editor.label;
+  $('#editor-title').textContent = record?.name ?? editor.create;
+  $('#back-to-event').hidden = !eventDraft;
+  confirmDeletion(false);
+  const deleteButton = $('[data-action="delete"]', form);
+  deleteButton.hidden = !record;
+  deleteButton.textContent = editor.remove;
+  return editor;
+}
+
+function openPremiere(button) {
+  const cosplay = records.find(record => record.kind === 'cosplay' && record.id === button.dataset.id);
+  if (!cosplay || editedKind !== 'event' || !editedRecord) return;
+  eventDraft = {
+    record: editedRecord, origin: returnFocus, linkId: cosplay.id, children: [...fields.childNodes],
+    scrollTop: fields.scrollTop
+  };
+  openEditor('cosplay', cosplay, undefined, button);
+}
+
+function closeEditor() {
+  if (!eventDraft) {
+    dialog.close();
+    return;
+  }
+  const previous = eventDraft;
+  eventDraft = null;
+  imageRequest++;
+  imageLoading = false;
+  if (!dialog.hasAttribute('aria-busy')) $('button[type="submit"]', form).disabled = false;
+  editedKind = 'event';
+  editedRecord = previous.record;
+  returnFocus = previous.origin;
+  fields.replaceChildren(...previous.children);
+  setEditorHeading('event', previous.record);
+  const list = $('#event-premieres', fields);
+  list.innerHTML = eventPremieres(previous.record.id);
+  const trigger = [...list.querySelectorAll('[data-id]')].find(button => button.dataset.id === previous.linkId);
+  (trigger ?? $('#event-premieres-title', fields)).focus({ preventScroll: true });
+  fields.scrollTop = previous.scrollTop;
+}
+
 function openEditor(kind, record, date, trigger) {
   imageRequest++;
   imageLoading = false;
@@ -483,13 +543,7 @@ function openEditor(kind, record, date, trigger) {
   editedKind = kind;
   returnFocus = trigger;
   const draft = record ?? (kind === 'event' ? { start: date ?? iso() } : {});
-  const editor = editorKinds[kind];
-  $('#editor-kind').textContent = editor.label;
-  $('#editor-title').textContent = record?.name ?? editor.create;
-  confirmDeletion(false);
-  const deleteButton = $('[data-action="delete"]', form);
-  deleteButton.hidden = !record;
-  deleteButton.textContent = editor.remove;
+  const editor = setEditorHeading(kind, record);
   fields.innerHTML = editor.fields(draft);
   if (kind === 'cosplay') {
     syncCosplayTarget();
@@ -497,7 +551,7 @@ function openEditor(kind, record, date, trigger) {
   }
   updateSummary();
   updateCoverPreview();
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   fields.scrollTop = 0;
   form.elements.name.focus();
 }
@@ -703,7 +757,7 @@ async function commit(operation, record) {
     if (saved) records.push(saved);
     if (saved?.kind === 'event' && page === 'events') month = localDate(saved.start);
     render();
-    dialog.close();
+    closeEditor();
   } catch (error) {
     $('#form-message').textContent = error.code === 'record-changed'
       ? 'Este registro mudou em outra aba ou dispositivo. Feche e abra a ficha novamente.'
@@ -739,7 +793,14 @@ form.addEventListener('click', event => {
     updateCoverPreview();
     $('#cover-file', fields).focus();
   }
-  if (action === 'close') dialog.close();
+  if (action === 'close' || action === 'back-to-event') {
+    closeEditor();
+    return;
+  }
+  if (action === 'open-premiere') {
+    openPremiere(button);
+    return;
+  }
   if (action === 'delete' && editedRecord) confirmDeletion(true);
   if (action === 'cancel-delete') confirmDeletion(false);
   if (action === 'confirm-delete' && editedRecord) commit('remove', editedRecord);
@@ -778,10 +839,14 @@ dialog.addEventListener('cancel', event => {
   } else if (!$('#delete-confirmation').hidden) {
     event.preventDefault();
     confirmDeletion(false);
+  } else if (eventDraft) {
+    event.preventDefault();
+    closeEditor();
   }
 });
 
 dialog.addEventListener('close', () => {
+  eventDraft = null;
   if (workCalendar.open) workCalendar.close();
   if (!$('#shell').hidden) {
     const sameCard = editedRecord && [...main.querySelectorAll('[data-id]')]

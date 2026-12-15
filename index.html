@@ -6,10 +6,10 @@
   <meta name="robots" content="noindex">
   <title>Bastidores · Cosplays e eventos</title>
   <script src="theme.js"></script>
-  <link rel="stylesheet" href="styles.css?v=20261215-cosplay">
+  <link rel="stylesheet" href="styles.css?v=20261215-estreias">
   <script src="config.js?v=20261214-uid2" defer></script>
   <script src="app.js?v=20261215-cosplay" defer></script>
-  <script src="editor.js?v=20261215-cosplay" defer></script>
+  <script src="editor.js?v=20261215-estreias" defer></script>
   <script src="backup.js?v=20261215-cosplay" defer></script>
   <script src="storage.js?v=20261214-uid" defer></script>
 </head>
@@ -62,7 +62,11 @@
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="record-form">
       <div class="dialog-head">
-        <div><p class="eyebrow" id="editor-kind"></p><h2 id="editor-title"></h2></div>
+        <div>
+          <button id="back-to-event" type="button" class="overview-link" data-action="back-to-event" hidden>‹ Voltar ao evento</button>
+          <p class="eyebrow" id="editor-kind"></p>
+          <h2 id="editor-title"></h2>
+        </div>
         <button class="icon-button" type="button" data-action="close" aria-label="Fechar">×</button>
       </div>
       <div class="dialog-body" id="fields"></div>
