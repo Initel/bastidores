@@ -58,15 +58,21 @@ function syncPaidDates() {
 }
 
 function costRow(item = {}) {
-  return `<div class="cost-row">
-    ${input('Item', 'item', item.name, 'text', 'maxlength="150" required')}
-    ${moneyInput('Previsto (R$)', 'planned', item.planned)}
-    ${moneyInput('Pago (R$)', 'actual', item.actual)}
-    ${input('Vencimento', 'costDue', item.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
-    <button class="icon-button" type="button" data-action="remove-row" aria-label="Remover item de custo">×</button>
-    ${paidDateField('costPaidOn', item.paidOn)}
-    <label class="cost-part-picker">Mover para parte<select name="costPart"></select></label>
-  </div>`;
+  return `<details class="cost-row"${item.name ? '' : ' open'}>
+    <summary class="row-summary">
+      <strong data-row-title></strong>
+      <span class="row-meta" data-row-meta></span>
+    </summary>
+    <div class="cost-edit">
+      ${input('Item', 'item', item.name, 'text', 'maxlength="150" required')}
+      ${moneyInput('Previsto (R$)', 'planned', item.planned)}
+      ${moneyInput('Pago (R$)', 'actual', item.actual)}
+      ${input('Vencimento', 'costDue', item.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
+      <button class="icon-button" type="button" data-action="remove-row" aria-label="Remover item de custo">×</button>
+      ${paidDateField('costPaidOn', item.paidOn)}
+      <label class="cost-part-picker">Mover para parte<select name="costPart"></select></label>
+    </div>
+  </details>`;
 }
 
 function workDaysLabel(count) {
@@ -128,6 +134,7 @@ workCalendar.addEventListener('click', event => {
   } else if (action === 'apply') {
     workTask.dataset.workDays = JSON.stringify([...workSelection].sort());
     $('[data-action="work-calendar"]', workTask).textContent = workDaysLabel(workSelection.size);
+    updateSummary();
     workCalendar.close();
   } else if (action === 'cancel') {
     workCalendar.close();
@@ -157,13 +164,19 @@ workCalendar.addEventListener('close', () => {
 
 function taskRow(task = {}) {
   const days = task.workDays ?? [];
-  return `<div class="task-row" data-work-days="${esc(JSON.stringify(days))}">
-    ${input('Tarefa', 'taskName', task.name, 'text', 'maxlength="150" required')}
-    ${input('Prazo', 'taskDue', task.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
-    ${select('Status', 'taskStatus', taskStatuses, task.status)}
-    <button class="secondary work-days" type="button" data-action="work-calendar" aria-haspopup="dialog">${workDaysLabel(days.length)}</button>
-    <button class="icon-button" type="button" data-action="remove-row" aria-label="Remover tarefa">×</button>
-  </div>`;
+  return `<details class="task-row" data-work-days="${esc(JSON.stringify(days))}"${task.name ? '' : ' open'}>
+    <summary class="row-summary">
+      <strong data-row-title></strong>
+      <span class="row-meta" data-row-meta></span>
+    </summary>
+    <div class="task-edit">
+      ${input('Tarefa', 'taskName', task.name, 'text', 'maxlength="150" required')}
+      ${input('Prazo', 'taskDue', task.due, 'date', 'min="1900-01-01" max="9999-12-31"')}
+      ${select('Status', 'taskStatus', taskStatuses, task.status)}
+      <button class="secondary work-days" type="button" data-action="work-calendar" aria-haspopup="dialog">${workDaysLabel(days.length)}</button>
+      <button class="icon-button" type="button" data-action="remove-row" aria-label="Remover tarefa">×</button>
+    </div>
+  </details>`;
 }
 
 const wearerChoices = { self: 'Eu mesmo', other: 'Outra pessoa' };
@@ -171,15 +184,20 @@ const targetChoices = { event: 'Evento', date: 'Data específica' };
 const suggestedTypes = ['Roupa', 'Armadura', 'Props', 'Peruca', 'Maquiagem', 'Calçado', 'Acessórios', 'Eletrônica', 'Impressão 3D'];
 
 function costPartSection(part, items = []) {
-  return `<section class="cost-part" data-cost-part="${esc(part.id)}"${!part.id && !items.length ? ' hidden' : ''}>
-    <div class="cost-part-head">
-      ${part.id ? input('Nome da parte', 'costPartName', part.name, 'text', 'maxlength="120" required') : '<h3>Sem parte</h3>'}
-      ${part.id ? '<button class="secondary" type="button" data-action="remove-cost-part">Remover parte</button>' : ''}
+  return `<details class="cost-part" data-cost-part="${esc(part.id)}"${!part.id && !items.length ? ' hidden' : ''}>
+    <summary class="row-summary">
+      <strong data-part-title></strong>
+      <span class="row-meta" data-part-total></span>
+    </summary>
+    <div class="cost-part-body">
+      <div class="cost-part-head">
+        ${part.id ? input('Nome da parte', 'costPartName', part.name, 'text', 'maxlength="120" required') : ''}
+        ${part.id ? '<button class="secondary" type="button" data-action="remove-cost-part">Remover parte</button>' : ''}
+      </div>
+      <div class="cost-part-items">${items.map(costRow).join('')}</div>
+      ${part.id ? "<button class=\"secondary\" type=\"button\" data-action=\"add-cost\">＋ Adicionar custo</button>" : ''}
     </div>
-    <div class="cost-part-items">${items.map(costRow).join('')}</div>
-    <p class="line-total" data-part-total></p>
-    ${part.id ? "<button class=\"secondary\" type=\"button\" data-action=\"add-cost\">＋ Adicionar custo</button>" : ''}
-  </section>`;
+  </details>`;
 }
 
 function costPartsMarkup(record) {
@@ -308,7 +326,11 @@ function cosplayFields(record) {
   </section>
   <section class="editor-tab-panel" id="cosplay-budget" role="tabpanel" aria-labelledby="tab-cosplay-budget" hidden>
   <fieldset><legend>Custos por item</legend>
-    <p class="line-total" id="cost-summary" aria-live="polite"></p>
+    <dl class="cost-summary" id="cost-summary">
+      <div><dt>Orçamento</dt><dd data-budget-total></dd></div>
+      <div><dt>Já pago</dt><dd data-budget-paid></dd></div>
+      <div><dt data-balance-label>Saldo</dt><dd data-budget-balance></dd></div>
+    </dl>
     <div class="actions">
       <button class="secondary" type="button" data-action="add-cost-part">＋ Adicionar parte</button>
       <button class="secondary" type="button" data-action="add-cost">＋ Adicionar custo sem parte</button>
@@ -318,12 +340,18 @@ function cosplayFields(record) {
   </fieldset></section>
   <section class="editor-tab-panel" id="cosplay-activities" role="tabpanel" aria-labelledby="tab-cosplay-activities" hidden>
   <fieldset><legend>Quadro de tarefas</legend>
-    <p class="line-total" id="task-summary" aria-live="polite"></p>
+    <div class="task-toolbar">
+      <div class="task-progress">
+        <p id="task-summary" aria-live="polite"></p>
+        <progress id="task-progress" aria-label="Tarefas concluídas"></progress>
+      </div>
+      <button class="secondary" type="button" data-action="add-task">＋ Adicionar tarefa</button>
+    </div>
     <div class="task-board">${Object.entries(taskStatuses).map(([status, label]) => `<section class="task-column" data-task-column="${status}">
-      <h3>${label}</h3>
+      <h3><span class="badge ${status}">${label}</span><span class="task-count" data-task-count></span></h3>
+      <p class="task-empty">Nenhuma tarefa</p>
       ${(record.tasks ?? []).filter(task => task.status === status).map(taskRow).join('')}
     </section>`).join('')}</div>
-    <button class="secondary" type="button" data-action="add-task">＋ Adicionar tarefa</button>
   </fieldset></section>`;
 }
 
@@ -485,14 +513,19 @@ function generateInstallments() {
   const rows = forEvent ? installments.map(eventPaymentRow) : installments.map(({name, amount, due}) =>
     costRow({ name, planned: amount, due }));
   list.insertAdjacentHTML('beforeend', rows.join(''));
-  if (!forEvent) refreshCostPartOptions();
+  if (!forEvent) {
+    list.closest('details').open = true;
+    refreshCostPartOptions();
+  }
   form.elements.installmentName.value = '';
   form.elements.installmentTotal.value = '';
   form.elements.installmentDue.value = '';
   message.textContent = '';
   message.closest('details').open = false;
   updateSummary();
-  $('input', list.children[firstNewIndex]).focus();
+  const firstRow = list.children[firstNewIndex];
+  if (!forEvent) firstRow.open = true;
+  $('input', firstRow).focus();
 }
 
 const editorKinds = {
@@ -559,6 +592,9 @@ form.addEventListener('invalid', event => {
   queueMicrotask(() => { revealingInvalidTab = false; });
   const tab = document.getElementById(panel.getAttribute('aria-labelledby'));
   activateCosplayTab(tab);
+  for (let section = event.target.closest('details'); section; section = section.parentElement.closest('details')) {
+    section.open = true;
+  }
 }, true);
 
 function confirmDeletion(open) {
@@ -764,19 +800,64 @@ function updateSummary() {
   const budget = cosplayBudget({ costs });
   const actual = itemTotal(costs, 'actual');
   const balance = budget === null ? null : budget - actual;
-  summary.textContent = 'Orçamento ' + (budget === null ? '—' : money(budget)) + ' · Pago ' + money(actual) +
-    (Number.isFinite(balance) ? (balance < 0 ? ' · Acima do orçamento em ' : ' · Saldo ') + money(Math.abs(balance)) : '');
-  summary.classList.toggle('bad', balance < 0);
+  $('[data-budget-total]', summary).textContent = budget === null ? '—' : money(budget);
+  const paidTotal = $('[data-budget-paid]', summary);
+  paidTotal.textContent = money(actual);
+  paidTotal.classList.toggle('good', actual > 0);
+  $('[data-balance-label]', summary).textContent = balance < 0 ? 'Acima do orçamento' : 'Saldo';
+  const balanceTotal = $('[data-budget-balance]', summary);
+  balanceTotal.textContent = balance === null ? '—' : money(Math.abs(balance));
+  balanceTotal.classList.toggle('bad', balance < 0);
+
+  const dateLabel = date => date.slice(8, 10) + '/' + date.slice(5, 7);
+  const groups = new Map();
+  fields.querySelectorAll('.cost-row').forEach((row, index) => {
+    const item = costs[index];
+    $('[data-row-title]', row).textContent = item.name || 'Novo custo';
+    const meta = [
+      item.planned == null ? 'Sem previsão' : money(item.planned) + ' previsto',
+      item.actual > 0 ? money(item.actual) + ' pago' : '',
+      item.due ? 'Vence ' + dateLabel(item.due) : ''
+    ];
+    $('[data-row-meta]', row).textContent = meta.filter(Boolean).join(' · ');
+    if (!groups.has(item.partId)) groups.set(item.partId, []);
+    groups.get(item.partId).push(item);
+  });
   for (const section of fields.querySelectorAll('[data-cost-part]')) {
-    const items = costs.filter(item => item.partId === section.dataset.costPart);
-    section.hidden = !section.dataset.costPart && !items.length;
+    const id = section.dataset.costPart;
+    const items = groups.get(id) ?? [];
+    section.hidden = !id && !items.length;
+    $('[data-part-title]', section).textContent = id
+      ? ($('[name="costPartName"]', section).value.trim() || 'Nova parte') : 'Sem parte';
+    const count = items.length + (items.length === 1 ? ' item' : ' itens');
     $('[data-part-total]', section).textContent = items.length
-      ? 'Subtotal previsto ' + money(itemTotal(items, 'planned')) + ' · Pago ' + money(itemTotal(items, 'actual')) : '';
+      ? count + ' · ' + money(itemTotal(items, 'planned')) + ' previsto · ' + money(itemTotal(items, 'actual')) + ' pago'
+      : count;
   }
 
-  const tasks = [...fields.querySelectorAll('.task-row')];
-  const done = tasks.filter(row => $('[name="taskStatus"]', row).value === 'done').length;
-  $('#task-summary').textContent = tasks.length ? done + ' de ' + tasks.length + ' concluídas' : 'Nenhuma tarefa cadastrada.';
+  let total = 0;
+  let done = 0;
+  for (const column of fields.querySelectorAll('[data-task-column]')) {
+    const tasks = column.querySelectorAll('.task-row');
+    total += tasks.length;
+    if (column.dataset.taskColumn === 'done') done = tasks.length;
+    $('[data-task-count]', column).textContent = tasks.length;
+    $('.task-empty', column).hidden = tasks.length > 0;
+    for (const row of tasks) {
+      $('[data-row-title]', row).textContent = $('[name="taskName"]', row).value.trim() || 'Nova tarefa';
+      const due = $('[name="taskDue"]', row).value;
+      const count = JSON.parse(row.dataset.workDays).length;
+      $('[data-row-meta]', row).textContent = [
+        due ? 'Prazo ' + dateLabel(due) : 'Sem prazo',
+        count ? workDaysLabel(count) : ''
+      ].filter(Boolean).join(' · ');
+    }
+  }
+  $('#task-summary').textContent = total ? done + ' de ' + total + ' concluídas' : 'Nenhuma tarefa cadastrada.';
+  const progress = $('#task-progress');
+  progress.hidden = total === 0;
+  progress.max = total || 1;
+  progress.value = done;
 }
 
 function validate(control) {
@@ -799,7 +880,8 @@ form.addEventListener('input', event => {
   if (editedKind === 'event' && ['start', 'end'].includes(control.name)) {
     form.elements.end.setCustomValidity('');
   }
-  if (control.matches('[data-money]') || control.name === 'paymentStatus' || control.name === 'paymentCategory') updateSummary();
+  if (control.matches('[data-money]') || ['paymentStatus', 'paymentCategory', 'costPartName', 'item', 'costDue',
+    'taskName', 'taskDue'].includes(control.name)) updateSummary();
   if (control.name === 'wearerMode' || control.name === 'targetMode') syncCosplayTarget();
   if (['due', 'targetEventId', 'productionDays', 'finishDate'].includes(control.name)) updateProductionStart();
   const picker = control.closest('[data-picker]');
@@ -879,7 +961,9 @@ async function loadCover(control) {
 form.addEventListener('change', event => {
   const control = event.target;
   if (control.name === 'costPart') {
-    costPartItems(control.value).append(control.closest('.cost-row'));
+    const destination = costPartItems(control.value);
+    destination.closest('details').open = true;
+    destination.append(control.closest('.cost-row'));
     updateSummary();
     control.focus();
     return;
@@ -1007,12 +1091,16 @@ form.addEventListener('click', event => {
   if (action === 'add-cost-part') {
     const groups = $('#costs', fields);
     groups.insertAdjacentHTML('beforeend', costPartSection({id: newId(), name: ''}));
+    groups.lastElementChild.open = true;
     refreshCostPartOptions();
+    updateSummary();
     $('[name="costPartName"]', groups.lastElementChild).focus();
   }
   if (action === 'remove-cost-part') {
     const group = button.closest('[data-cost-part]');
-    costPartItems('').append(...$('.cost-part-items', group).children);
+    const ungrouped = costPartItems('');
+    if ($('.cost-row', group)) ungrouped.closest('details').open = true;
+    ungrouped.append(...$('.cost-part-items', group).children);
     group.remove();
     refreshCostPartOptions();
     $('[data-action="add-cost-part"]', form).focus();
@@ -1022,7 +1110,10 @@ form.addEventListener('click', event => {
     const area = addingCost ? costPartItems(button.closest('[data-cost-part]')?.dataset.costPart ?? '')
       : $('[data-task-column="planned"]', fields);
     area.insertAdjacentHTML('beforeend', addingCost ? costRow() : taskRow());
-    if (addingCost) refreshCostPartOptions();
+    if (addingCost) {
+      area.closest('details').open = true;
+      refreshCostPartOptions();
+    }
     updateSummary();
     $('input', area.lastElementChild).focus();
     return;
@@ -1044,12 +1135,14 @@ form.addEventListener('click', event => {
   if (action === 'work-calendar') openWorkCalendar(button);
   if (action === 'remove-row') {
     const row = button.closest('.cost-row, .task-row');
-    const target = $('.icon-button', row.nextElementSibling ?? row.previousElementSibling ?? row)
-      || $('[data-action="' + (row.matches('.cost-row') ? 'add-cost' : 'add-task') + '"]', form);
+    const group = row.closest('.cost-part');
+    const sibling = row.nextElementSibling ?? row.previousElementSibling;
+    const add = row.matches('.cost-row') ? 'add-cost' : 'add-task';
     row.remove();
     updateSummary();
-    if (target.isConnected) target.focus();
-    else $('[data-action="' + (row.matches('.cost-row') ? 'add-cost' : 'add-task') + '"]', form).focus();
+    const target = sibling?.querySelector('summary') || (group && !group.hidden && $('[data-action="add-cost"]', group))
+      || $('[data-action="' + add + '"]', form);
+    target.focus();
     return;
   }
   updateSummary();
