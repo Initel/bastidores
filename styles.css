@@ -270,6 +270,16 @@ legend { padding: 0 5px; font-weight: 700; }
 .task-progress progress { display: block; margin-top: 5px; }
 .task-board { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: start; gap: 7px; }
 .task-column { display: grid; min-width: 0; gap: 5px; background: var(--raised); padding: 7px; border-radius: 3px; }
+.task-drag-help { margin: 0 0 7px; color: var(--muted); font-size: .79rem; }
+.task-drag-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.task-row > summary { position: relative; padding-right: 48px; }
+.task-grip { position: absolute; top: 0; bottom: 0; right: 0; display: grid; place-items: center; width: 44px; color: var(--muted); cursor: grab; touch-action: none; user-select: none; }
+.task-grip::before { content: ''; width: 10px; height: 16px; background: radial-gradient(circle, currentColor 1.2px, transparent 1.5px) 0 0 / 5px 5px; }
+.task-grip:hover,.task-grip:active { color: var(--accent); background: var(--raised); }
+.task-drag-source { opacity: .55; }
+.task-drag-source .task-grip { cursor: grabbing; }
+.task-column.task-drop-target { outline: 2px solid var(--accent); outline-offset: -1px; background: var(--panel); }
+.task-drag-preview { position: fixed; inset: 0 auto auto 0; z-index: 2; max-width: min(14rem, 48vw); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; padding: 7px 10px; border: 1px solid var(--accent); border-radius: 3px; color: var(--text); background: var(--panel); font-weight: 650; }
 .task-column h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; margin: 0; }
 .task-empty { margin: 2px 0; }
 .task-edit { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 5px; padding: 7px; }

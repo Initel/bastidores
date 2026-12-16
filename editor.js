@@ -168,6 +168,7 @@ function taskRow(task = {}) {
     <summary class="row-summary">
       <strong data-row-title></strong>
       <span class="row-meta" data-row-meta></span>
+      <span class="task-grip" data-task-grip aria-hidden="true"></span>
     </summary>
     <div class="task-edit">
       ${input('Tarefa', 'taskName', task.name, 'text', 'maxlength="150" required')}
@@ -347,7 +348,9 @@ function cosplayFields(record) {
       </div>
       <button class="secondary" type="button" data-action="add-task">＋ Adicionar tarefa</button>
     </div>
-    <div class="task-board">${Object.entries(taskStatuses).map(([status, label]) => `<section class="task-column" data-task-column="${status}">
+    <p class="task-drag-help" id="task-drag-help">Arraste pela alça para mudar o status.</p>
+    <p class="task-drag-status" id="task-drag-status" role="status"></p>
+    <div class="task-board" aria-describedby="task-drag-help">${Object.entries(taskStatuses).map(([status, label]) => `<section class="task-column" data-task-column="${status}">
       <h3><span class="badge ${status}">${label}</span><span class="task-count" data-task-count></span></h3>
       <p class="task-empty">Nenhuma tarefa</p>
       ${(record.tasks ?? []).filter(task => task.status === status).map(taskRow).join('')}
@@ -548,6 +551,7 @@ const cosplayTabs = $('#cosplay-tabs');
 let revealingInvalidTab = false;
 
 function activateCosplayTab(tab, focus = false) {
+  finishTaskDrag();
   const current = $('[aria-selected="true"]', cosplayTabs);
   if (current && current !== tab) {
     const oldPanel = document.getElementById(current.getAttribute('aria-controls'));
@@ -718,6 +722,7 @@ function openPremiere(button) {
 }
 
 function closeEditor() {
+  finishTaskDrag();
   if (!eventDraft) {
     dialog.close();
     return;
@@ -958,6 +963,105 @@ async function loadCover(control) {
   }
 }
 
+function moveTask(row, column) {
+  if (row.parentElement === column) return;
+  $('[name="taskStatus"]', row).value = column.dataset.taskColumn;
+  column.append(row);
+  updateSummary();
+}
+
+let taskDrag;
+
+function updateTaskDrop() {
+  const { x, y, row, preview } = taskDrag;
+  const column = document.elementFromPoint(x, y)?.closest('[data-task-column]');
+  const target = column && column.parentElement === row.parentElement.parentElement && column !== row.parentElement
+    ? column : null;
+  if (target !== taskDrag.target) {
+    taskDrag.target?.classList.remove('task-drop-target');
+    taskDrag.target = target;
+    target?.classList.add('task-drop-target');
+  }
+  preview.style.transform = 'translate(' + (x + 12) + 'px,' + (y + 12) + 'px)';
+}
+
+function scrollTaskBoard() {
+  const { top, bottom, left, right } = fields.getBoundingClientRect();
+  const { x, y } = taskDrag;
+  if (x >= left && x <= right) {
+    const edge = Math.min(48, (bottom - top) / 4);
+    const distance = y < top + edge ? y - top - edge : Math.max(0, y - bottom + edge);
+    fields.scrollTop += Math.max(-18, Math.min(18, distance / 3));
+  }
+  updateTaskDrop();
+  taskDrag.frame = requestAnimationFrame(scrollTaskBoard);
+}
+
+function finishTaskDrag(drop = false) {
+  if (!taskDrag) return;
+  const { grip, id, row, target, frame, preview } = taskDrag;
+  taskDrag = null;
+  if (grip.hasPointerCapture(id)) grip.releasePointerCapture(id);
+  cancelAnimationFrame(frame);
+  preview?.remove();
+  row.classList.remove('task-drag-source');
+  target?.classList.remove('task-drop-target');
+  if (drop && target) {
+    moveTask(row, target);
+    $('summary', row).focus({ preventScroll: true });
+    $('#task-drag-status', fields).textContent = preview.textContent + ' movida para ' + taskStatuses[target.dataset.taskColumn] + '.';
+  }
+}
+
+fields.addEventListener('pointerdown', event => {
+  const grip = event.target.closest('[data-task-grip]');
+  if (!grip || event.button !== 0 || taskDrag || dialog.hasAttribute('aria-busy')) return;
+  const row = grip.closest('.task-row');
+  taskDrag = { grip, row, id: event.pointerId, startX: event.clientX, startY: event.clientY };
+  grip.setPointerCapture(event.pointerId);
+  $('#task-drag-status', fields).textContent = '';
+  event.preventDefault();
+});
+
+fields.addEventListener('pointermove', event => {
+  if (taskDrag?.id !== event.pointerId) return;
+  const { row, startX, startY } = taskDrag;
+  taskDrag.x = event.clientX;
+  taskDrag.y = event.clientY;
+  if (!taskDrag.preview) {
+    if (Math.hypot(event.clientX - startX, event.clientY - startY) < 6) return;
+    const preview = document.createElement('div');
+    preview.className = 'task-drag-preview';
+    preview.setAttribute('aria-hidden', 'true');
+    preview.textContent = $('[data-row-title]', row).textContent;
+    dialog.append(preview);
+    taskDrag.preview = preview;
+    row.classList.add('task-drag-source');
+    scrollTaskBoard();
+  }
+  updateTaskDrop();
+});
+
+fields.addEventListener('pointerup', event => {
+  if (taskDrag?.id !== event.pointerId) return;
+  if (taskDrag.preview) {
+    taskDrag.x = event.clientX;
+    taskDrag.y = event.clientY;
+    updateTaskDrop();
+  }
+  finishTaskDrag(true);
+});
+
+for (const type of ['pointercancel', 'lostpointercapture']) {
+  fields.addEventListener(type, event => {
+    if (taskDrag?.id === event.pointerId) finishTaskDrag();
+  });
+}
+
+fields.addEventListener('click', event => {
+  if (event.target.closest('[data-task-grip]')) event.preventDefault();
+});
+
 form.addEventListener('change', event => {
   const control = event.target;
   if (control.name === 'costPart') {
@@ -971,9 +1075,8 @@ form.addEventListener('change', event => {
   if (event.target.id === 'cover-file') loadCover(event.target);
   if (event.target.name !== 'taskStatus') return;
   const column = $('[data-task-column="' + event.target.value + '"]', fields);
-  column.append(event.target.closest('.task-row'));
+  moveTask(event.target.closest('.task-row'), column);
   event.target.focus();
-  updateSummary();
 });
 
 function getRecord() {
@@ -1149,7 +1252,10 @@ form.addEventListener('click', event => {
 });
 
 dialog.addEventListener('cancel', event => {
-  if (dialog.hasAttribute('aria-busy')) {
+  if (taskDrag) {
+    event.preventDefault();
+    finishTaskDrag();
+  } else if (dialog.hasAttribute('aria-busy')) {
     event.preventDefault();
   } else if (!$('#delete-confirmation').hidden) {
     event.preventDefault();
@@ -1161,6 +1267,7 @@ dialog.addEventListener('cancel', event => {
 });
 
 dialog.addEventListener('close', () => {
+  finishTaskDrag();
   eventDraft = null;
   if (workCalendar.open) workCalendar.close();
   if (!$('#shell').hidden) {
