@@ -286,7 +286,7 @@ function toolPicker(record) {
 }
 
 function cosplayFields(record) {
-  return `<div class="fields">
+  return `<section class="editor-tab-panel fields" id="cosplay-details" role="tabpanel" aria-labelledby="tab-cosplay-details">
     ${input('Personagem', 'name', record.name, 'text', 'maxlength="120" required')}
     ${input('Obra', 'work', record.work, 'text', 'maxlength="120"')}
     ${select('Status', 'status', cosplayStatuses, record.status)}
@@ -305,7 +305,8 @@ function cosplayFields(record) {
     ${textarea('Descrição e referências', 'notes', record.notes)}
     ${toolPicker(record)}
     ${record.tools ? textarea('Ferramentas anotadas', 'tools', record.tools) : ''}
-  </div>
+  </section>
+  <section class="editor-tab-panel" id="cosplay-budget" role="tabpanel" aria-labelledby="tab-cosplay-budget" hidden>
   <fieldset><legend>Custos por item</legend>
     <p class="line-total" id="cost-summary" aria-live="polite"></p>
     <div class="actions">
@@ -314,7 +315,8 @@ function cosplayFields(record) {
     </div>
     <div id="costs">${costPartsMarkup(record)}</div>
     ${installmentFields()}
-  </fieldset>
+  </fieldset></section>
+  <section class="editor-tab-panel" id="cosplay-activities" role="tabpanel" aria-labelledby="tab-cosplay-activities" hidden>
   <fieldset><legend>Quadro de tarefas</legend>
     <p class="line-total" id="task-summary" aria-live="polite"></p>
     <div class="task-board">${Object.entries(taskStatuses).map(([status, label]) => `<section class="task-column" data-task-column="${status}">
@@ -322,7 +324,7 @@ function cosplayFields(record) {
       ${(record.tasks ?? []).filter(task => task.status === status).map(taskRow).join('')}
     </section>`).join('')}</div>
     <button class="secondary" type="button" data-action="add-task">＋ Adicionar tarefa</button>
-  </fieldset>`;
+  </fieldset></section>`;
 }
 
 function eventPaymentRow(payment = {}) {
@@ -509,12 +511,63 @@ function toolFields(record) {
   </div>`;
 }
 
+const cosplayTabs = $('#cosplay-tabs');
+let revealingInvalidTab = false;
+
+function activateCosplayTab(tab, focus = false) {
+  const current = $('[aria-selected="true"]', cosplayTabs);
+  if (current && current !== tab) {
+    const oldPanel = document.getElementById(current.getAttribute('aria-controls'));
+    if (oldPanel) oldPanel.dataset.scrollTop = fields.scrollTop;
+  }
+  for (const button of cosplayTabs.querySelectorAll('[role="tab"]')) {
+    const selected = button === tab;
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    if (panel) panel.hidden = !selected;
+  }
+  if (current !== tab) {
+    const panel = document.getElementById(tab.getAttribute('aria-controls'));
+    fields.scrollTop = Number(panel?.dataset.scrollTop ?? 0);
+  }
+  if (focus) tab.focus();
+}
+
+cosplayTabs.addEventListener('click', event => {
+  const tab = event.target.closest('[role="tab"]');
+  if (tab) activateCosplayTab(tab);
+});
+
+cosplayTabs.addEventListener('keydown', event => {
+  const tabs = [...cosplayTabs.querySelectorAll('[role="tab"]')];
+  const index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  const next = {
+    ArrowLeft: (index + tabs.length - 1) % tabs.length,
+    ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1
+  }[event.key];
+  if (!Number.isInteger(next)) return;
+  event.preventDefault();
+  activateCosplayTab(tabs[next], true);
+});
+
+form.addEventListener('invalid', event => {
+  const panel = event.target.closest('[role="tabpanel"]');
+  if (!panel || revealingInvalidTab) return;
+  revealingInvalidTab = true;
+  queueMicrotask(() => { revealingInvalidTab = false; });
+  const tab = document.getElementById(panel.getAttribute('aria-labelledby'));
+  activateCosplayTab(tab);
+}, true);
+
 function confirmDeletion(open) {
   const confirmation = $('#delete-confirmation');
   const deleteButton = $('[data-action="delete"]', form);
   confirmation.hidden = !open;
   $('.dialog-foot', form).hidden = open;
   fields.inert = open;
+  cosplayTabs.inert = open;
   $('#form-message').textContent = '';
 
   if (open) {
@@ -608,6 +661,7 @@ form.addEventListener('keydown', event => {
 function setEditorHeading(kind, record) {
   const editor = editorKinds[kind];
   $('#editor-kind').textContent = editor.label;
+  cosplayTabs.hidden = kind !== 'cosplay';
   $('#editor-title').textContent = record?.name ?? editor.create;
   $('#back-to-event').hidden = !eventDraft;
   confirmDeletion(false);
@@ -661,6 +715,7 @@ function openEditor(kind, record, date, trigger) {
   const editor = setEditorHeading(kind, record);
   fields.innerHTML = editor.fields(draft);
   if (kind === 'cosplay') {
+    activateCosplayTab($('#tab-cosplay-details'));
     syncCosplayTarget();
     refreshCostPartOptions();
     fields.querySelectorAll('[data-picker]').forEach(syncCosplayPicker);
