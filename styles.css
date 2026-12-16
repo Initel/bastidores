@@ -185,6 +185,19 @@ progress::-moz-progress-bar { background: var(--accent); }
 .group { margin-bottom: 22px; }
 .group h2 { margin-bottom: 8px; font-size: 1.12rem; }
 .sheet { min-width: 0; padding: clamp(12px, 2vw, 23px); }
+.events-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(240px,29%); grid-template-rows: min-content 1fr; align-items: start; gap: 16px; }
+.events-month { grid-column: 1; min-width: 0; }
+.events-month > .event-section:first-child { margin-top: 0; }
+.all-events { grid-area: 1 / 2 / span 2; padding: clamp(12px, 1.6vw, 18px); }
+.all-events .overview-row { grid-template-columns: 36px minmax(0,1fr); min-height: 52px; gap: 8px; }
+.all-events .overview-row:hover { background: var(--raised); }
+.all-events .overview-row:focus-visible { outline-offset: -2px; }
+.all-events .overview-list li:last-child { border-bottom: 0; }
+.all-events-empty { color: var(--muted); font-size: .88rem; }
+@media (max-width: 1050px) {
+  .events-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: auto; gap: 14px; }
+  .all-events { grid-area: auto; }
+}
 .calendar { min-width: 0; display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); border: solid var(--line); border-width: 0 0 1px 1px; }
 .weekday,.day { border: solid var(--line); border-width: 1px 1px 0 0; }
 .weekday { text-align: center; color: var(--muted); padding: 6px; background: var(--raised); }

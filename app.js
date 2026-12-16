@@ -21,6 +21,7 @@ const credentialDescriptions = {
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const dateLabel = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
 const fullDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' });
+const agendaDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' });
 const monthLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
 const eventKeys = ['hotel', 'transport', 'ticket', 'onSite'];
 const eventCategories = { other: 'Outros', hotel: 'Hospedagem', transport: 'Transporte', ticket: 'Ingresso ou credencial', onSite: 'Gastos no evento' };
@@ -87,9 +88,9 @@ function eventFinance(record) {
   return totals;
 }
 
-function range(record) {
-  const start = dateLabel.format(localDate(record.start));
-  return record.end === record.start ? start : start + ' a ' + dateLabel.format(localDate(record.end));
+function range(record, format = dateLabel) {
+  const start = format.format(localDate(record.start));
+  return record.end === record.start ? start : start + ' a ' + format.format(localDate(record.end));
 }
 
 function badge(map, status) {
@@ -325,6 +326,22 @@ function paymentsDue(events, first, last) {
   </section>`;
 }
 
+function allEventsList(events) {
+  return `<section class="sheet all-events" aria-labelledby="all-events-title">
+    <div class="section-head"><h2 id="all-events-title">Todos os eventos</h2></div>
+    ${events.length ? `<ol class="overview-list">${events.map(record => `<li>
+      <button class="overview-row" data-action="edit" data-id="${esc(record.id)}">
+        ${eventDateTile(record)}
+        <span class="overview-record">
+          <strong>${esc(record.name)}</strong>
+          <small>${range(record, agendaDate)}</small>
+          ${record.city ? `<small>${esc(record.city)}</small>` : ''}
+        </span>
+      </button>
+    </li>`).join('')}</ol>` : '<p class="all-events-empty">Nenhum evento cadastrado.</p>'}
+  </section>`;
+}
+
 function calendar(events) {
   const year = month.getFullYear();
   const index = month.getMonth();
@@ -343,20 +360,25 @@ function calendar(events) {
   }).join('');
   const monthlyEvents = events.filter(record => record.start <= iso(last) && record.end >= iso(first));
   return `<header class="page-head"><div><h1>Eventos</h1><p>Datas, credenciais e planejamento de gastos.</p></div>${addButton('event')}</header>
-    <section class="sheet calendar-sheet" aria-labelledby="month-title">
-      <div class="section-head calendar-heading"><h2 class="month-label" id="month-title">${monthLabel.format(month)}</h2>
-        <div class="actions">
-          <button class="icon-button" data-action="prev" aria-label="Mês anterior">‹</button>
-          <button class="secondary" data-action="today">Hoje</button>
-          <button class="icon-button" data-action="next" aria-label="Próximo mês">›</button>
+    <div class="events-layout">
+      <section class="sheet calendar-sheet" aria-labelledby="month-title">
+        <div class="section-head calendar-heading"><h2 class="month-label" id="month-title">${monthLabel.format(month)}</h2>
+          <div class="actions">
+            <button class="icon-button" data-action="prev" aria-label="Mês anterior">‹</button>
+            <button class="secondary" data-action="today">Hoje</button>
+            <button class="icon-button" data-action="next" aria-label="Próximo mês">›</button>
+          </div>
         </div>
+        <div class="calendar">${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(label => '<div class="weekday">' + label + '</div>').join('')}${days}</div>
+      </section>
+      ${allEventsList(events)}
+      <div class="events-month">
+        <section class="event-section"><div class="section-head"><h2>Eventos do mês</h2></div>
+          ${monthlyEvents.length ? `<div class="event-list">${monthlyEvents.map(eventRow).join('')}</div>${credentialLegend()}` : empty('Nenhum evento neste mês. Selecione um dia para adicionar.')}
+        </section>
+        ${paymentsDue(events, first, last)}
       </div>
-      <div class="calendar">${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(label => '<div class="weekday">' + label + '</div>').join('')}${days}</div>
-    </section>
-    <section class="event-section"><div class="section-head"><h2>Eventos do mês</h2></div>
-      ${monthlyEvents.length ? `<div class="event-list">${monthlyEvents.map(eventRow).join('')}</div>${credentialLegend()}` : empty('Nenhum evento neste mês. Selecione um dia para adicionar.')}
-    </section>
-    ${paymentsDue(events, first, last)}`;
+    </div>`;
 }
 
 function allCosplays() {
